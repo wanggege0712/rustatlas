@@ -211,47 +211,65 @@ fn draw_page_border(c: &mut dyn Canvas, w_mm: f32, h_mm: f32, style: atlas_core:
         }
         PageBorder::Zigzag => {
             c.stroke_rect(outer, INK, 1.0 * k);
-            let amp = 2.4 * k;
-            let step = 8.5 * k;
             let band = outer.shrink(0.4 * k);
-            let (x0, y0) = (band.x, band.y);
-            let (x1, y1) = (band.x + band.w, band.y + band.h);
-            // 法线一律朝页面外：齿向外凸，像邮票齿，而不是内外摆动的波浪。
-            zigzag_edge(c, [x0, y0], [x1, y0], [0.0, -1.0], amp, step, INK, 0.8 * k);
-            zigzag_edge(c, [x1, y0], [x1, y1], [1.0, 0.0], amp, step, INK, 0.8 * k);
-            zigzag_edge(c, [x1, y1], [x0, y1], [0.0, 1.0], amp, step, INK, 0.8 * k);
-            zigzag_edge(c, [x0, y1], [x0, y0], [-1.0, 0.0], amp, step, INK, 0.8 * k);
+            zigzag_ring(
+                c,
+                band.x,
+                band.y,
+                band.x + band.w,
+                band.y + band.h,
+                2.4 * k,
+                8.5 * k,
+                INK,
+                0.8 * k,
+            );
         }
     }
 }
 
+/// 页面外框的锯齿，整圈一次画完。
+///
+/// 早先四条边各画各的，每条边都从自己的角点重新数齿，角上就会撞出两个半齿，
+/// 四个角看着各缺一块。改成沿整圈周长参数化之后，齿距只按周长算一次，
+/// 角上落在哪里就是哪里，接缝自然对齐。
 #[allow(clippy::too_many_arguments)]
-fn zigzag_edge(
+fn zigzag_ring(
     c: &mut dyn Canvas,
-    from: [f32; 2],
-    to: [f32; 2],
-    normal: [f32; 2],
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
     amp: f32,
     step: f32,
     color: Rgba,
     width: f32,
 ) {
-    let len = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
-    let n = (len / step).round().max(1.0) as usize;
-    let mut pts: Vec<[f32; 2]> = Vec::with_capacity(n + 2);
-    pts.push(from);
-    for i in 1..n {
-        let t = i as f32 / n as f32;
-        let base = [
-            from[0] + (to[0] - from[0]) * t,
-            from[1] + (to[1] - from[1]) * t,
-        ];
+    let (w, h) = (x1 - x0, y1 - y0);
+    let per = 2.0 * (w + h);
+    let mut n = (per / step).round().max(8.0) as usize;
+    // 齿数是偶数：回到起点时相位才和第一点一致，闭合处不会多出半颗齿。
+    if n % 2 == 1 {
+        n += 1;
+    }
+    let mut pts: Vec<[f32; 2]> = Vec::with_capacity(n + 1);
+    for i in 0..n {
+        let t = (i as f32 / n as f32) * per;
+        // 沿周长定位：上 → 右 → 下 → 左，法线一律朝页面外
+        let (base, normal) = if t < w {
+            ([x0 + t, y0], [0.0, -1.0])
+        } else if t < w + h {
+            ([x1, y0 + (t - w)], [1.0, 0.0])
+        } else if t < 2.0 * w + h {
+            ([x1 - (t - w - h), y1], [0.0, 1.0])
+        } else {
+            ([x0, y1 - (t - 2.0 * w - h)], [-1.0, 0.0])
+        };
         // 0 / 1 交替：从基线上凸出去再回来，形成一连串三角齿。
         // 用 ±1 会变成内外摆动的波浪，视觉上完全不是图册边框的样子。
         let s = if i % 2 == 1 { 1.0 } else { 0.0 };
         pts.push([base[0] + normal[0] * amp * s, base[1] + normal[1] * amp * s]);
     }
-    pts.push(to);
+    pts.push(pts[0]);
     c.stroke_line(&pts, color, width);
 }
 
@@ -530,7 +548,11 @@ fn draw_legend(
     c.stroke_rect(rect, BORDER, 0.6);
 
     let usable_w = rect.w - pad * 2.0;
-    let col_w = usable_w / columns.len() as f32;
+    // 列间留一条 gutter。不留的话，左列的文字正好顶到右列起点上，
+    // 两列内容看起来是连着的 —— 图例越窄越明显。
+    let ncol = columns.len() as f32;
+    let gap = if columns.len() > 1 { 3.0 * k } else { 0.0 };
+    let col_w = (usable_w - gap * (ncol - 1.0)) / ncol;
     if let Some((t, h)) = &title {
         c.text(
             t,
@@ -543,7 +565,7 @@ fn draw_legend(
     }
     for (ci, col) in columns.iter().enumerate() {
         let mut y = rect.y + pad + title_h;
-        let col_x = rect.x + pad + ci as f32 * col_w;
+        let col_x = rect.x + pad + ci as f32 * (col_w + gap);
         for block in col {
             for (text, sw, color, h) in block {
                 let h = *h;
