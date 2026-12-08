@@ -1,0 +1,10 @@
+[package]
+name = "atlas-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "渲染管线：Canvas 抽象、符号化、图例、文本与地图装饰。"
+
+[dependencies]
+atlas-core.workspace = true

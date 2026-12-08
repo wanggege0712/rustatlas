@@ -1,0 +1,102 @@
+//! 示例工程：用内置 Natural Earth 110m 数据复刻参考界面的图层结构。
+//!
+//! M1 接上真实数据源后，这里会被「打开工程」取代；数据契约保持不变。
+
+use atlas_core::{
+    GeometryKind, Layer, LayerGroup, Project, ProjectMeta, Rgba, SourceRef, Symbol, Symbology,
+};
+
+const POP_COLORS: [Rgba; 5] = [
+    Rgba::rgb(0xF6, 0xEF, 0xD9),
+    Rgba::rgb(0xEF, 0xD6, 0xA6),
+    Rgba::rgb(0xE0, 0xAE, 0x79),
+    Rgba::rgb(0xC4, 0x83, 0x5F),
+    Rgba::rgb(0x9C, 0x5D, 0x51),
+];
+
+const CITY_COLORS: [Rgba; 3] = [
+    Rgba::rgb(0xF2, 0xC4, 0x9C),
+    Rgba::rgb(0xE2, 0x94, 0x5E),
+    Rgba::rgb(0xC4, 0x5F, 0x33),
+];
+
+pub fn demo_project() -> Project {
+    let countries = Layer {
+        id: 1,
+        name: "Countries".to_owned(),
+        kind: GeometryKind::Polygon,
+        visible: true,
+        expanded: true,
+        symbology: Symbology::Graduated {
+            field: "pop_est".to_owned(),
+            breaks: vec![140.0, 23.6e6, 69.6e6, 163.0e6, 328.2e6, 1.4e9],
+            colors: POP_COLORS.to_vec(),
+        },
+        source: SourceRef::Builtin("countries"),
+        feature_count: 177,
+        min_scale: None,
+        max_scale: None,
+    };
+
+    let lakes = Layer {
+        id: 2,
+        name: "Lakes".to_owned(),
+        kind: GeometryKind::Polygon,
+        visible: true,
+        expanded: false,
+        symbology: Symbology::Single(Symbol::polygon(Rgba::rgb(0xA9, 0xC8, 0xDE))),
+        source: SourceRef::Builtin("lakes"),
+        feature_count: 24,
+        min_scale: None,
+        max_scale: None,
+    };
+
+    let rivers = Layer {
+        id: 3,
+        name: "Rivers".to_owned(),
+        kind: GeometryKind::Line,
+        visible: true,
+        expanded: false,
+        symbology: Symbology::Single(Symbol::line(Rgba::rgb(0x7F, 0xA8, 0xC9), 1.0)),
+        source: SourceRef::Builtin("rivers"),
+        feature_count: 13,
+        min_scale: None,
+        max_scale: None,
+    };
+
+    let cities = Layer {
+        id: 4,
+        name: "Cities".to_owned(),
+        kind: GeometryKind::Point,
+        visible: true,
+        expanded: false,
+        symbology: Symbology::Graduated {
+            field: "pop_max".to_owned(),
+            breaks: vec![0.0, 5.0e6, 15.0e6, 4.0e7],
+            colors: CITY_COLORS.to_vec(),
+        },
+        source: SourceRef::Builtin("places"),
+        feature_count: 243,
+        min_scale: None,
+        max_scale: None,
+    };
+
+    Project {
+        version: 1,
+        meta: ProjectMeta {
+            title: "World Atlas".to_owned(),
+            author: "RustAtlas".to_owned(),
+            organization: String::new(),
+            date: "2026".to_owned(),
+        },
+        layers: vec![countries, lakes, rivers, cities],
+        groups: vec![LayerGroup {
+            id: 100,
+            name: "World".to_owned(),
+            visible: true,
+            expanded: true,
+            children: vec![1, 2, 3, 4],
+        }],
+        ..Project::default()
+    }
+}

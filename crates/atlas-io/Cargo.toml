@@ -1,0 +1,12 @@
+[package]
+name = "atlas-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "数据源读取：SHP / GeoJSON / GeoPackage / 瓦片 / 栅格，项目文件与字体探测。"
+
+[dependencies]
+atlas-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

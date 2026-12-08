@@ -1,0 +1,890 @@
+//! Ribbon 定义与三栏面板。
+
+use atlas_tools::{ATLAS_TOOLS, GEO_TOOLS, PLUGINS, ToolGroup, ToolMeta};
+use atlas_ui::fonts::icon_font;
+use atlas_ui::icons;
+use atlas_ui::ribbon::{Group, Item};
+use atlas_ui::widgets;
+use atlas_ui::{ACCENT, ACCENT_SOFT, BORDER, CANVAS_BG, HOVER, PANEL, TEXT, TEXT_FAINT, TEXT_WEAK};
+use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2};
+
+use crate::state::{AppState, DocKind};
+
+pub const RIBBON_TABS: [&str; 12] = [
+    "工程", "主页", "数据", "样式", "标注", "编辑", "分析", "视图", "发布", "插件", "设置", "帮助",
+];
+
+// ------------------------------------------------------------------ Ribbon
+
+pub fn ribbon_groups(tab: usize) -> Vec<Group> {
+    match tab {
+        0 => engineering(),
+        1 => home(),
+        2 => data(),
+        3 => style(),
+        4 => label(),
+        5 => edit(),
+        6 => analysis(),
+        7 => view(),
+        8 => publish(),
+        9 => plugins(),
+        10 => settings(),
+        _ => help(),
+    }
+}
+
+fn engineering() -> Vec<Group> {
+    let create = Group::new("新建")
+        .large(Item::large(icons::FILE_PLUS, "新建", "project.new"))
+        .large(Item::large(icons::FOLDER_OPEN, "打开", "project.open"))
+        .row(&[
+            Item::small(icons::MAP_TRIFOLD, "地图文件", "project.new_map"),
+            Item::small(icons::STACK, "图层文件", "project.new_layer"),
+        ]);
+    let save = Group::new("保存")
+        .large(Item::large(icons::FLOPPY_DISK, "保存", "project.save"))
+        .large(Item::large(icons::COPY, "另存为", "project.save_as"))
+        .row(&[Item::small(icons::NOTEBOOK, "打包工程", "project.pack")]);
+    let recent = Group::new("最近")
+        .row(&[Item::small(icons::LIST_BULLETS, "最近打开", "project.recent")])
+        .row(&[Item::small(icons::GEAR, "选项", "app.options")]);
+    vec![create, save, recent]
+}
+
+fn home() -> Vec<Group> {
+    let atlas = Group::new("地图册")
+        .large(Item::large(icons::MAGIC_WAND, "布局向导", "atlas.wizard"))
+        .large(Item::large(icons::SQUARE, "新建布局", "layout.new"))
+        .row(&[
+            Item::small(icons::BOOK, "地图系列", "atlas.series"),
+            Item::small(icons::FUNNEL, "页面查询", "atlas.query"),
+        ])
+        .row(&[
+            Item::small(icons::ARROWS_CLOCKWISE, "刷新", "atlas.refresh"),
+            Item::small(icons::EXPORT, "导出", "atlas.export"),
+        ]);
+    let import = Group::new("数据")
+        .large(Item::large(icons::DATABASE, "导入数据", "data.add"))
+        .row(&[
+            Item::small(icons::FILE, "矢量", "data.add_vector"),
+            Item::small(icons::IMAGE, "栅格", "data.add_raster"),
+        ])
+        .row(&[
+            Item::small(icons::GLOBE, "瓦片", "data.add_tile"),
+            Item::small(icons::TABLE, "表格", "data.add_table"),
+        ]);
+    let output = Group::new("输出")
+        .large(Item::large(icons::PRINTER, "打印地图", "print.map"))
+        .large(Item::large(icons::EXPORT, "导出地图", "export.map"))
+        .row(&[
+            Item::small(icons::CLIPBOARD, "剪贴板", "export.clipboard"),
+            Item::small(icons::FILE_PDF, "PDF", "export.pdf"),
+        ])
+        .row(&[
+            Item::small(icons::IMAGE, "图片", "export.image"),
+            Item::small(icons::NOTEBOOK, "报表", "export.report"),
+        ]);
+    let view = Group::new("视图")
+        .large(Item::large(icons::ARROWS_OUT, "全图", "view.zoom_all"))
+        .row(&[
+            Item::small(icons::ZOOM_IN, "放大", "view.zoom_in"),
+            Item::small(icons::ZOOM_OUT, "缩小", "view.zoom_out"),
+        ])
+        .row(&[
+            Item::small(icons::GRID_FOUR, "参考线", "view.graticule"),
+            Item::small(icons::SIDEBAR, "面板", "view.panels"),
+        ]);
+    vec![atlas, import, output, view]
+}
+
+fn data() -> Vec<Group> {
+    vec![
+        Group::new("添加数据")
+            .large(Item::large(icons::DATABASE, "添加数据", "data.add"))
+            .row(&[
+                Item::small(icons::FILE, "矢量文件", "data.add_vector"),
+                Item::small(icons::GLOBE, "瓦片服务", "data.add_tile"),
+            ]),
+        Group::new("查询与字段")
+            .row(&[Item::small(icons::FUNNEL, "定义查询", "data.definition_query")])
+            .row(&[Item::small(icons::TABLE, "字段", "data.fields")])
+            .row(&[Item::small(icons::ARROWS_LEFT_RIGHT, "连接", "data.join")]),
+        Group::new("地理处理")
+            .large(Item::large(icons::TOOLBOX, "工具箱", "analysis.toolbox")),
+    ]
+}
+
+fn style() -> Vec<Group> {
+    vec![
+        Group::new("符号化")
+            .large(Item::large(icons::PALETTE, "符号库", "style.gallery"))
+            .large(Item::large(icons::LIST, "分类", "style.categorized"))
+            .row(&[
+                Item::small(icons::GRID_FOUR, "分级", "style.graduated"),
+                Item::small(icons::FUNNEL, "规则", "style.rules"),
+            ]),
+        Group::new("色带")
+            .row(&[Item::small(icons::SQUARE, "色带库", "style.ramps")])
+            .row(&[Item::small(icons::MAGIC_WAND, "随机配色", "style.random")]),
+        Group::new("注记")
+            .row(&[Item::small(icons::TEXT_T, "标注转注记", "label.to_annotation")]),
+    ]
+}
+
+fn label() -> Vec<Group> {
+    vec![
+        Group::new("标注")
+            .large(Item::large(icons::TEXT_T, "标注开关", "label.toggle"))
+            .row(&[
+                Item::small(icons::GEAR, "标注属性", "label.properties"),
+                Item::small(icons::TEXT_T, "表达式", "label.expression"),
+            ]),
+        Group::new("避让")
+            .row(&[Item::small(icons::ARROWS_OUT, "避让设置", "label.conflict")])
+            .row(&[Item::small(icons::LIST, "优先级", "label.priority")]),
+    ]
+}
+
+fn edit() -> Vec<Group> {
+    vec![
+        Group::new("选择")
+            .large(Item::large(icons::CURSOR_CLICK, "点选", "select.point"))
+            .large(Item::large(icons::SELECTION, "矩形", "select.rect"))
+            .row(&[
+                Item::small(icons::WAVE_SINE, "套索", "select.lasso"),
+                Item::small(icons::FUNNEL, "按属性", "select.by_attribute"),
+            ]),
+        Group::new("属性")
+            .large_disabled(icons::TABLE, "属性表", "edit.attribute_table")
+            .row(&[Item::small(icons::X, "清除选择", "select.clear")]),
+        Group::new("编辑")
+            .large_disabled(icons::PENCIL_RULER, "数字化", "edit.digitize")
+            .row(&[Item::small(icons::COPY, "复制要素", "edit.copy_feature")]),
+    ]
+}
+
+fn analysis() -> Vec<Group> {
+    vec![
+        Group::new("工具")
+            .large(Item::large(icons::TOOLBOX, "工具箱", "analysis.toolbox"))
+            .row(&[
+                Item::small(icons::SELECTION, "缓冲区", "analysis.buffer"),
+                Item::small(icons::STACK, "叠加", "analysis.overlay"),
+            ]),
+        Group::new("几何")
+            .row(&[Item::small(icons::WAVE_SINE, "简化", "vector.simplify")])
+            .row(&[Item::small(icons::COMPASS, "投影", "analysis.project")]),
+    ]
+}
+
+fn view() -> Vec<Group> {
+    vec![
+        Group::new("导航")
+            .large(Item::large(icons::ARROWS_OUT, "全图", "view.zoom_all"))
+            .row(&[
+                Item::small(icons::ZOOM_IN, "放大", "view.zoom_in"),
+                Item::small(icons::ZOOM_OUT, "缩小", "view.zoom_out"),
+            ])
+            .row(&[
+                Item::small(icons::ARROW_UP, "上一视图", "view.prev"),
+                Item::small(icons::ARROW_DOWN, "下一视图", "view.next"),
+            ]),
+        Group::new("显示")
+            .row(&[Item::small(icons::GRID_FOUR, "经纬网", "view.graticule")])
+            .row(&[Item::small(icons::SIDEBAR, "面板", "view.panels")]),
+        Group::new("文档")
+            .row(&[Item::small(icons::SQUARE, "新建布局", "layout.new")])
+            .row(&[Item::small(icons::X, "关闭文档", "doc.close")]),
+    ]
+}
+
+fn publish() -> Vec<Group> {
+    vec![
+        Group::new("布局输出")
+            .large(Item::large(icons::FILE_PDF, "导出 PDF", "atlas.export"))
+            .large(Item::large(icons::IMAGE, "导出图片", "export.image"))
+            .row(&[Item::small(icons::PRINTER, "打印", "print.map")]),
+        Group::new("报表")
+            .large_disabled(icons::NOTEBOOK, "报表", "export.report"),
+    ]
+}
+
+fn plugins() -> Vec<Group> {
+    vec![
+        Group::new("插件")
+            .large(Item::large(icons::TOOLBOX, "插件管理", "plugin.manager"))
+            .row(&[Item::small(icons::LIST, "已安装", "plugin.installed")]),
+        Group::new("开发")
+            .row(&[Item::small(icons::FILE, "开发文档", "plugin.docs")]),
+    ]
+}
+
+fn settings() -> Vec<Group> {
+    vec![
+        Group::new("程序")
+            .large(Item::large(icons::GEAR, "选项", "app.options"))
+            .row(&[
+                Item::small(icons::FOLDER, "缓存目录", "app.cache_dir"),
+                Item::small(icons::TEXT_T, "字体", "app.fonts"),
+            ]),
+        Group::new("显示")
+            .row(&[Item::small(icons::RULER, "坐标单位", "app.units")])
+            .row(&[Item::small(icons::GRID_FOUR, "渲染质量", "app.quality")]),
+    ]
+}
+
+fn help() -> Vec<Group> {
+    vec![
+        Group::new("帮助")
+            .large(Item::large(icons::BOOK_OPEN, "文档", "help.docs"))
+            .row(&[Item::small(icons::LIST, "快捷键", "help.shortcuts")]),
+        Group::new("关于")
+            .row(&[Item::small(icons::GLOBE, "关于 RustAtlas", "help.about")]),
+    ]
+}
+
+// ------------------------------------------------------------------ 左栏
+
+pub fn left(ui: &mut Ui, state: &mut AppState) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (i, label) in ["图层", "浏览器"].iter().enumerate() {
+            let galley =
+                ui.painter()
+                    .layout_no_wrap((*label).to_owned(), FontId::proportional(11.5), TEXT);
+            let w = galley.size().x + 26.0;
+            let (rect, resp) =
+                ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
+            let p = ui.painter();
+            if i == state.left_tab {
+                p.rect_filled(rect, 0.0, PANEL);
+                p.rect_filled(
+                    Rect::from_min_size(egui::pos2(rect.min.x + 4.0, rect.max.y - 2.0), Vec2::new(rect.width() - 8.0, 2.0)),
+                    0.0,
+                    ACCENT,
+                );
+            } else if resp.hovered() {
+                p.rect_filled(rect, 0.0, HOVER);
+            }
+            p.galley(
+                egui::pos2(rect.center().x - galley.size().x * 0.5, rect.center().y - galley.size().y * 0.5),
+                galley,
+                if i == state.left_tab { TEXT } else { TEXT_WEAK },
+            );
+            if resp.clicked() {
+                state.left_tab = i;
+            }
+        }
+    });
+    ui.add_space(6.0);
+
+    if state.left_tab == 0 {
+        layers_panel(ui, state);
+    } else {
+        browser_panel(ui, state);
+    }
+}
+
+fn layers_panel(ui: &mut Ui, state: &mut AppState) {
+    widgets::search_box(ui, "筛选图层", &mut state.layer_filter);
+    ui.add_space(4.0);
+
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("绘制顺序").size(10.0).color(TEXT_FAINT));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let sel = state.selected_layer;
+            let can = sel.is_some();
+            if widgets::icon_tip(ui, icons::BOTTOM, "置底", can)
+                && let Some(id) = sel
+            {
+                state.layer_to_bottom(id);
+            }
+            if widgets::icon_tip(ui, icons::TOP, "置顶", can)
+                && let Some(id) = sel
+            {
+                state.layer_to_top(id);
+            }
+            if widgets::icon_tip(ui, icons::ARROW_DOWN, "下移一层", can)
+                && let Some(id) = sel
+            {
+                state.move_layer(id, -1);
+            }
+            if widgets::icon_tip(ui, icons::ARROW_UP, "上移一层", can)
+                && let Some(id) = sel
+            {
+                state.move_layer(id, 1);
+            }
+        });
+    });
+    ui.add_space(2.0);
+
+    let filter = state.layer_filter.to_lowercase();
+    let rows = state.project.layers.len();
+    let group_name = state
+        .project
+        .groups
+        .first()
+        .map(|g| g.name.clone())
+        .unwrap_or_else(|| "图层".to_owned());
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .max_height(ui.available_height() - 58.0)
+        .show(ui, |ui| {
+            group_row(ui, state, &group_name, rows);
+            let ids: Vec<_> = state.layers_top_down();
+            for id in ids {
+                layer_row(ui, state, id, &filter);
+            }
+        });
+
+    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        ui.add_space(2.0);
+        let open = &mut state.basemap_open;
+        let names = ["无底图", "海洋", "影像"];
+        let current = names[state.basemap.min(names.len() - 1)];
+        widgets::section_header(ui, icons::GLOBE, "底图", open, None);
+        if *open {
+            ui.horizontal(|ui| {
+                ui.add_space(22.0);
+                egui::ComboBox::from_id_salt("basemap")
+                    .selected_text(current)
+                    .width(150.0)
+                    .show_ui(ui, |ui| {
+                        for (i, n) in names.iter().enumerate() {
+                            ui.selectable_value(&mut state.basemap, i, *n);
+                        }
+                    });
+            });
+        }
+    });
+}
+
+fn group_row(ui: &mut Ui, _state: &mut AppState, name: &str, count: usize) {
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 24.0),
+        Sense::click(),
+    );
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(rect, 0.0, HOVER);
+    }
+    p.text(
+        egui::pos2(rect.min.x + 4.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        icons::CARET_DOWN,
+        icon_font(10.0),
+        TEXT_WEAK,
+    );
+    p.text(
+        egui::pos2(rect.min.x + 18.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        icons::FOLDERS,
+        icon_font(13.0),
+        TEXT_WEAK,
+    );
+    p.text(
+        egui::pos2(rect.min.x + 34.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        name,
+        FontId::proportional(11.5),
+        TEXT,
+    );
+    p.text(
+        egui::pos2(rect.max.x - 6.0, rect.center().y),
+        Align2::RIGHT_CENTER,
+        format!("{count}"),
+        FontId::proportional(9.5),
+        TEXT_FAINT,
+    );
+}
+
+fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter: &str) {
+    let Some(layer) = state.layer(id) else {
+        return;
+    };
+    if !filter.is_empty() && !layer.name.to_lowercase().contains(filter) {
+        return;
+    }
+    let name = layer.name.clone();
+    let visible = layer.visible;
+    let expanded = layer.expanded;
+    let selected = state.selected_layer == Some(id);
+    let kind = layer.kind;
+    let items = layer.legend_items();
+    let first_symbol = items.first().map(|i| i.symbol.fill);
+
+    let indent = 20.0;
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 23.0),
+        Sense::click(),
+    );
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    {
+        let p = ui.painter();
+        if selected {
+            p.rect_filled(rect, 0.0, ACCENT_SOFT);
+            p.rect_filled(
+                Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
+                0.0,
+                ACCENT,
+            );
+        } else if resp.hovered() {
+            p.rect_filled(rect, 0.0, HOVER);
+        }
+        // 展开箭头
+        p.text(
+            egui::pos2(rect.min.x + indent, rect.center().y),
+            Align2::CENTER_CENTER,
+            if expanded { icons::CARET_DOWN } else { icons::CARET_RIGHT },
+            icon_font(9.0),
+            TEXT_FAINT,
+        );
+        // 显隐复选框
+        let cb = Rect::from_center_size(
+            egui::pos2(rect.min.x + indent + 18.0, rect.center().y),
+            Vec2::splat(12.0),
+        );
+        p.rect(
+            cb,
+            2.0,
+            if visible { ACCENT } else { Color32::WHITE },
+            Stroke::new(1.0, if visible { ACCENT } else { BORDER }),
+            egui::StrokeKind::Inside,
+        );
+        if visible {
+            p.text(cb.center(), Align2::CENTER_CENTER, "✓", FontId::proportional(8.0), Color32::WHITE);
+        }
+        // 几何类型图标
+        p.text(
+            egui::pos2(rect.min.x + indent + 32.0, rect.center().y),
+            Align2::CENTER_CENTER,
+            match kind {
+                atlas_core::GeometryKind::Point => icons::CURSOR_CLICK,
+                atlas_core::GeometryKind::Line => icons::WAVE_SINE,
+                atlas_core::GeometryKind::Polygon => icons::SQUARE,
+            },
+            icon_font(11.0),
+            TEXT_WEAK,
+        );
+        // 名称
+        p.text(
+            egui::pos2(rect.min.x + indent + 44.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            &name,
+            FontId::proportional(11.5),
+            if visible { TEXT } else { TEXT_FAINT },
+        );
+        if let Some(c) = first_symbol {
+            let sw = Rect::from_min_size(
+                egui::pos2(rect.max.x - 22.0, rect.center().y - 5.0),
+                Vec2::new(14.0, 10.0),
+            );
+            p.rect_filled(sw, 1.0, c32(c));
+            p.rect_stroke(sw, 1.0, Stroke::new(0.8, BORDER), egui::StrokeKind::Inside);
+        }
+    }
+
+    if resp.clicked() {
+        state.selected_layer = Some(id);
+    }
+    if resp.double_clicked() {
+        state.doc_mut().extent = crate::state::world_extent();
+    }
+    if resp.secondary_clicked() {
+        state.selected_layer = Some(id);
+        state.push_log(format!("右键菜单（M1）：{name}"));
+    }
+
+    // 展开的图例
+    if expanded {
+        for it in items.iter().take(8) {
+            let (r, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), 16.0),
+                Sense::hover(),
+            );
+            let p = ui.painter();
+            let sw = Rect::from_min_size(
+                egui::pos2(r.min.x + indent + 30.0, r.center().y - 4.5),
+                Vec2::new(14.0, 9.0),
+            );
+            match it.kind {
+                atlas_core::LegendKind::Point => {
+                    p.circle_filled(sw.center(), 3.5, c32(it.symbol.fill));
+                }
+                atlas_core::LegendKind::Line => {
+                    p.line_segment(
+                        [egui::pos2(sw.min.x, sw.center().y), egui::pos2(sw.max.x, sw.center().y)],
+                        Stroke::new(1.6, c32(it.symbol.stroke)),
+                    );
+                }
+                atlas_core::LegendKind::Polygon => {
+                    p.rect_filled(sw, 1.0, c32(it.symbol.fill));
+                    p.rect_stroke(sw, 1.0, Stroke::new(0.6, BORDER), egui::StrokeKind::Inside);
+                }
+            }
+            p.text(
+                egui::pos2(r.min.x + indent + 50.0, r.center().y),
+                Align2::LEFT_CENTER,
+                &it.label,
+                FontId::proportional(10.0),
+                TEXT_WEAK,
+            );
+        }
+        if items.len() > 8 {
+            let (r, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), 14.0),
+                Sense::hover(),
+            );
+            ui.painter().text(
+                egui::pos2(r.min.x + indent + 50.0, r.center().y),
+                Align2::LEFT_CENTER,
+                format!("… 其余 {} 项", items.len() - 8),
+                FontId::proportional(9.5),
+                TEXT_FAINT,
+            );
+        }
+    }
+}
+
+fn browser_panel(ui: &mut Ui, state: &mut AppState) {
+    widgets::search_box(ui, "筛选文件", &mut state.tool_filter);
+    ui.add_space(6.0);
+    ui.label(RichText::new("示例数据").size(10.0).color(TEXT_FAINT));
+    for name in [
+        "assets/data/world_110m.json",
+        "assets/icons/Phosphor.ttf",
+        "samples/（M1 接入 SHP）",
+    ] {
+        let (rect, resp) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), 22.0),
+            Sense::click(),
+        );
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, 3.0, HOVER);
+        }
+        ui.painter().text(
+            egui::pos2(rect.min.x + 6.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            icons::FILE,
+            icon_font(11.0),
+            TEXT_FAINT,
+        );
+        ui.painter().text(
+            egui::pos2(rect.min.x + 22.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            widgets::ellipsize(name, 34),
+            FontId::proportional(10.5),
+            TEXT_WEAK,
+        );
+    }
+}
+
+// ------------------------------------------------------------------ 右栏
+
+pub fn right(ui: &mut Ui, state: &mut AppState) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("工具").size(11.5).color(TEXT_WEAK));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let _ = ui.small_button("×");
+        });
+    });
+    ui.add_space(4.0);
+    widgets::search_box(ui, "查找工具", &mut state.tool_filter);
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(4.0);
+            widgets::section_header(ui, icons::BOOK, "地图册", &mut state.atlas_open, Some(ATLAS_TOOLS.len()));
+            if state.atlas_open {
+                for tool in ATLAS_TOOLS {
+                    let item = tool_item(tool, true);
+                    if widgets::tool_row(ui, icons::BOOK, item.0, item.1, item.2) {
+                        state.push_log(format!("{}：M0 占位，{} 实现", tool.name, tool.milestone));
+                        if tool.id == "atlas.wizard" || tool.id == "layout.new" {
+                            open_layout(state);
+                        }
+                    }
+                }
+            }
+
+            widgets::section_header(ui, icons::TOOLBOX, "插件", &mut state.plugin_open, Some(PLUGINS.len()));
+            if state.plugin_open {
+                for p in PLUGINS {
+                    let (rect, resp) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 40.0),
+                        Sense::click(),
+                    );
+                    let pnt = ui.painter();
+                    if resp.hovered() {
+                        pnt.rect_filled(rect, 3.0, HOVER);
+                    }
+                    pnt.text(
+                        egui::pos2(rect.min.x + 20.0, rect.center().y),
+                        Align2::CENTER_CENTER,
+                        icons::STACK,
+                        icon_font(15.0),
+                        TEXT_FAINT,
+                    );
+                    pnt.text(
+                        egui::pos2(rect.min.x + 34.0, rect.min.y + 6.0),
+                        Align2::LEFT_TOP,
+                        format!("{} ({})", p.name, p.tool_count),
+                        FontId::proportional(11.5),
+                        TEXT,
+                    );
+                    pnt.text(
+                        egui::pos2(rect.min.x + 34.0, rect.min.y + 22.0),
+                        Align2::LEFT_TOP,
+                        format!("v{} · {}", p.version, if p.enabled { "已启用" } else { "未启用" }),
+                        FontId::proportional(10.0),
+                        TEXT_FAINT,
+                    );
+                }
+            }
+
+            let geo_count = GEO_TOOLS.len();
+            widgets::section_header(ui, icons::WRENCH, "分析工具", &mut state.geo_open, Some(geo_count));
+            if state.geo_open {
+                let mut last_group: Option<ToolGroup> = None;
+                for tool in GEO_TOOLS {
+                    if last_group != Some(tool.group) {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(format!("  {}", tool.group.label()))
+                                .size(9.5)
+                                .color(TEXT_FAINT),
+                        );
+                        last_group = Some(tool.group);
+                    }
+                    let (title, desc, _) = tool_item(tool, false);
+                    widgets::tool_row(ui, icon_for(tool.group), title, desc, false);
+                }
+            }
+            ui.add_space(10.0);
+        });
+}
+
+fn tool_item(t: &ToolMeta, enabled: bool) -> (&'static str, &'static str, bool) {
+    (t.name, t.desc, enabled && t.id == "atlas.wizard")
+}
+
+fn icon_for(g: ToolGroup) -> &'static str {
+    match g {
+        ToolGroup::Atlas => icons::BOOK,
+        ToolGroup::Plugin => icons::STACK,
+        ToolGroup::Cartography => icons::PALETTE,
+        ToolGroup::Conversion => icons::ARROWS_LEFT_RIGHT,
+        ToolGroup::DataManagement => icons::DATABASE,
+    }
+}
+
+pub fn open_layout(state: &mut AppState) {
+    let n = state.tabs.iter().filter(|t| t.kind == DocKind::Layout).count();
+    state.tabs.push(crate::state::DocTab {
+        kind: DocKind::Layout,
+        title: format!("布局 {}", n + 1),
+        dirty: true,
+        extent: crate::state::world_extent(),
+        show_graticule: false,
+    });
+    state.active_tab = state.tabs.len() - 1;
+    state.push_log("已新建空白布局（版式编辑器 M2 落地）");
+}
+
+// ------------------------------------------------------------------ 文档 tab
+
+pub fn doc_tabs(ui: &mut Ui, state: &mut AppState) {
+    let h = 28.0;
+    let mut close = None;
+    let mut activate = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        for i in 0..state.tabs.len() {
+            let active = i == state.active_tab;
+            let mut title = state.tabs[i].title.clone();
+            if state.tabs[i].dirty {
+                title.push('*');
+            }
+            let icon = state.tabs[i].kind.icon();
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(title.clone(), FontId::proportional(11.5), if active { TEXT } else { TEXT_WEAK });
+            let w = galley.size().x + 52.0;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+            let p = ui.painter();
+            if active {
+                p.rect_filled(rect, 0.0, PANEL);
+                p.rect_filled(
+                    Rect::from_min_size(rect.min, Vec2::new(rect.width(), 2.0)),
+                    0.0,
+                    ACCENT,
+                );
+            } else if resp.hovered() {
+                p.rect_filled(rect, 0.0, HOVER);
+            }
+            p.line_segment(
+                [egui::pos2(rect.max.x - 0.5, rect.min.y + 6.0), egui::pos2(rect.max.x - 0.5, rect.max.y - 6.0)],
+                Stroke::new(1.0, BORDER),
+            );
+            p.text(
+                egui::pos2(rect.min.x + 12.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                icon,
+                icon_font(12.0),
+                if active { ACCENT } else { TEXT_WEAK },
+            );
+            p.galley(
+                egui::pos2(rect.min.x + 28.0, rect.center().y - galley.size().y * 0.5),
+                galley,
+                if active { TEXT } else { TEXT_WEAK },
+            );
+            let xr = Rect::from_center_size(
+                egui::pos2(rect.max.x - 14.0, rect.center().y),
+                Vec2::splat(14.0),
+            );
+            let xresp = ui.interact(xr, ui.scope_id().with(("docclose", i)), Sense::click());
+            p.text(
+                xr.center(),
+                Align2::CENTER_CENTER,
+                icons::X,
+                icon_font(9.0),
+                if xresp.hovered() { TEXT } else { TEXT_FAINT },
+            );
+            if xresp.clicked() {
+                close = Some(i);
+            } else if resp.clicked() {
+                activate = Some(i);
+            }
+        }
+        // 新建
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(28.0, h), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, 0.0, HOVER);
+        }
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            icons::PLUS,
+            icon_font(11.0),
+            TEXT_WEAK,
+        );
+        if resp.clicked() {
+            activate = Some(usize::MAX);
+        }
+    });
+
+    if let Some(i) = close
+        && state.tabs.len() > 1
+    {
+        state.tabs.remove(i);
+        state.active_tab = state.active_tab.min(state.tabs.len() - 1);
+    }
+    match activate {
+        Some(usize::MAX) => {
+            state.tabs.push(crate::state::DocTab::map("视图 2"));
+            state.active_tab = state.tabs.len() - 1;
+        }
+        Some(i) => state.active_tab = i,
+        None => {}
+    }
+}
+
+// ------------------------------------------------------------------ 布局占位
+
+pub fn layout_placeholder(ui: &mut Ui, state: &mut AppState) {
+    let rect = ui.available_rect_before_wrap();
+    ui.allocate_rect(rect, Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, CANVAS_BG);
+
+    let page_ratio = 210.0 / 297.0;
+    let avail = rect.shrink(56.0);
+    let (pw, ph) = if avail.width() / avail.height() > page_ratio {
+        (avail.height() * page_ratio, avail.height())
+    } else {
+        (avail.width(), avail.width() / page_ratio)
+    };
+    let page = Rect::from_center_size(rect.center(), Vec2::new(pw, ph));
+    ui.painter()
+        .rect_filled(page.translate(Vec2::new(2.0, 3.0)), 0.0, Color32::from_black_alpha(18));
+    ui.painter().rect_filled(page, 0.0, Color32::WHITE);
+    ui.painter().rect_stroke(page, 0.0, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+
+    let inner = page.shrink(24.0);
+    ui.painter().rect_stroke(
+        inner,
+        0.0,
+        Stroke::new(1.0, ACCENT_SOFT),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().text(
+        page.center() - Vec2::new(0.0, 8.0),
+        Align2::CENTER_CENTER,
+        "版式编辑器（M2）",
+        FontId::proportional(13.0),
+        TEXT_WEAK,
+    );
+    ui.painter().text(
+        page.center() + Vec2::new(0.0, 12.0),
+        Align2::CENTER_CENTER,
+        "页面 210 × 297 mm · 300 dpi · 地图框 / 图例 / 文本 / 指北针",
+        FontId::proportional(10.0),
+        TEXT_FAINT,
+    );
+    let _ = state;
+}
+
+// ------------------------------------------------------------------ 状态栏
+
+pub fn status(ui: &mut Ui, state: &AppState) {
+    let s = &state.status;
+    ui.horizontal_centered(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let small = |t: String| RichText::new(t).size(10.0).color(TEXT_WEAK);
+        ui.label(small(format!("1:{:.0}", s.scale_denominator.max(1.0))));
+        sep(ui);
+        ui.label(small(format!("缩放 {:.1}", s.zoom_level)));
+        sep(ui);
+        ui.label(small(format!("方位 {:.0}°", s.azimuth)));
+        sep(ui);
+        ui.label(small(format!("俯仰 {:.0}°", s.pitch)));
+        sep(ui);
+        ui.label(small(format!(
+            "{:.4}°{}  {:.4}°{}",
+            s.lon.abs(),
+            if s.lon >= 0.0 { "E" } else { "W" },
+            s.lat.abs(),
+            if s.lat >= 0.0 { "N" } else { "S" }
+        )));
+        sep(ui);
+        ui.label(small(s.crs.clone()));
+        sep(ui);
+        ui.label(small(format!("所选要素 {}", s.selected_features)));
+        sep(ui);
+        ui.label(small(s.message.clone()));
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(RichText::new(format!("{:.0} ms", s.frame_ms)).size(10.0).color(TEXT_FAINT));
+            sep(ui);
+            ui.label(
+                RichText::new(format!("{:.0} fps", s.fps))
+                    .size(10.0)
+                    .color(if s.frame_ms > 16.7 { atlas_ui::WARN } else { TEXT_FAINT }),
+            );
+            sep(ui);
+            ui.label(small(format!("{} GPU 任务", s.gpu_jobs)));
+        });
+    });
+}
+
+fn sep(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 12.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, BORDER);
+}
+
+fn c32(c: atlas_core::Rgba) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+}

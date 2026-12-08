@@ -1,0 +1,10 @@
+[package]
+name = "atlas-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "地理处理工具注册表与参数 schema。"
+
+[dependencies]
+atlas-core.workspace = true

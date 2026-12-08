@@ -1,0 +1,579 @@
+//! 数据模型、页面索引与通用格式化。
+//!
+//! 这个 crate 刻意不依赖 egui、tiny-skia 或任何 I/O：页面索引、图例求值、表达式
+//! 解析都要能在没有窗口的环境里跑单元测试。
+
+pub type LayerId = u64;
+pub type ElementId = u64;
+
+// ------------------------------------------------------------------ 颜色
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rgba {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Rgba {
+    pub const WHITE: Self = Self::rgb(255, 255, 255);
+    pub const BLACK: Self = Self::rgb(0, 0, 0);
+
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b, a: 255 }
+    }
+
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
+    }
+
+    #[must_use]
+    pub const fn with_alpha(self, a: u8) -> Self {
+        Self { a, ..self }
+    }
+
+    pub const fn to_array(self) -> [u8; 4] {
+        [self.r, self.g, self.b, self.a]
+    }
+
+    /// 在 sRGB 空间做线性插值，`t` 会被夹到 `[0, 1]`。
+    #[must_use]
+    pub fn mix(self, other: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        let lerp = |a: u8, b: u8| {
+            let a = f32::from(a);
+            let b = f32::from(b);
+            (a + (b - a) * t).round() as u8
+        };
+        Self {
+            r: lerp(self.r, other.r),
+            g: lerp(self.g, other.g),
+            b: lerp(self.b, other.b),
+            a: lerp(self.a, other.a),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 包围盒
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BBox {
+    pub min_x: f64,
+    pub min_y: f64,
+    pub max_x: f64,
+    pub max_y: f64,
+}
+
+impl BBox {
+    pub const EMPTY: Self = Self {
+        min_x: f64::INFINITY,
+        min_y: f64::INFINITY,
+        max_x: f64::NEG_INFINITY,
+        max_y: f64::NEG_INFINITY,
+    };
+
+    pub const fn new(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Self {
+        Self { min_x, min_y, max_x, max_y }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.min_x.is_finite()
+            && self.min_y.is_finite()
+            && self.max_x.is_finite()
+            && self.max_y.is_finite()
+            && self.min_x <= self.max_x
+            && self.min_y <= self.max_y
+    }
+
+    pub fn width(&self) -> f64 {
+        (self.max_x - self.min_x).max(0.0)
+    }
+
+    pub fn height(&self) -> f64 {
+        (self.max_y - self.min_y).max(0.0)
+    }
+
+    pub fn center(&self) -> [f64; 2] {
+        [(self.min_x + self.max_x) * 0.5, (self.min_y + self.max_y) * 0.5]
+    }
+
+    pub fn include(&mut self, x: f64, y: f64) {
+        self.min_x = self.min_x.min(x);
+        self.min_y = self.min_y.min(y);
+        self.max_x = self.max_x.max(x);
+        self.max_y = self.max_y.max(y);
+    }
+
+    pub fn union(&mut self, other: &Self) {
+        if other.is_valid() {
+            self.include(other.min_x, other.min_y);
+            self.include(other.max_x, other.max_y);
+        }
+    }
+
+    /// 四边各外扩 `pct`（相对于宽高）。
+    #[must_use]
+    pub fn padded(&self, pct: f64) -> Self {
+        if !self.is_valid() {
+            return *self;
+        }
+        let dx = self.width() * pct;
+        let dy = self.height() * pct;
+        Self::new(self.min_x - dx, self.min_y - dy, self.max_x + dx, self.max_y + dy)
+    }
+
+    /// 把包围盒调成与目标宽高比一致（用于「按要素适应」保持留白均匀）。
+    #[must_use]
+    pub fn fit_aspect(&self, aspect: f64) -> Self {
+        if !self.is_valid() || aspect <= 0.0 {
+            return *self;
+        }
+        let mut b = *self;
+        let cur = if self.height() > 0.0 {
+            self.width() / self.height()
+        } else {
+            aspect
+        };
+        if cur < aspect {
+            let target_w = self.height() * aspect;
+            let cx = b.center()[0];
+            b.min_x = cx - target_w * 0.5;
+            b.max_x = cx + target_w * 0.5;
+        } else {
+            let target_h = self.width() / aspect;
+            let cy = b.center()[1];
+            b.min_y = cy - target_h * 0.5;
+            b.max_y = cy + target_h * 0.5;
+        }
+        b
+    }
+}
+
+// ------------------------------------------------------------------ 符号
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Symbol {
+    pub fill: Rgba,
+    pub stroke: Rgba,
+    pub width: f32,
+    pub radius: f32,
+}
+
+impl Symbol {
+    pub fn polygon(fill: Rgba) -> Self {
+        Self { fill, stroke: fill.with_alpha(200), width: 0.6, radius: 0.0 }
+    }
+
+    pub fn line(stroke: Rgba, width: f32) -> Self {
+        Self { fill: stroke, stroke, width, radius: 0.0 }
+    }
+
+    pub fn point(fill: Rgba, radius: f32) -> Self {
+        Self { fill, stroke: Rgba::rgb(255, 255, 255), width: 1.0, radius }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeometryKind {
+    Point,
+    Line,
+    Polygon,
+}
+
+impl GeometryKind {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Point => "点",
+            Self::Line => "线",
+            Self::Polygon => "面",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Category {
+    pub value: String,
+    pub label: String,
+    pub symbol: Symbol,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Symbology {
+    Single(Symbol),
+    Categorized { field: String, classes: Vec<Category> },
+    Graduated { field: String, breaks: Vec<f64>, colors: Vec<Rgba> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LegendKind {
+    Point,
+    Line,
+    Polygon,
+}
+
+impl From<GeometryKind> for LegendKind {
+    fn from(k: GeometryKind) -> Self {
+        match k {
+            GeometryKind::Point => Self::Point,
+            GeometryKind::Line => Self::Line,
+            GeometryKind::Polygon => Self::Polygon,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LegendItem {
+    pub label: String,
+    pub symbol: Symbol,
+    pub kind: LegendKind,
+}
+
+impl Symbology {
+    /// 图例条目。图层面板的内联图例、版式里的图例元素、导出 PDF 的图例
+    /// 必须全部走这一个函数，否则改一次颜色三处不同步。
+    pub fn items(&self, kind: GeometryKind) -> Vec<LegendItem> {
+        let lk = LegendKind::from(kind);
+        match self {
+            Self::Single(sym) => vec![LegendItem {
+                label: "全部要素".to_string(),
+                symbol: *sym,
+                kind: lk,
+            }],
+            Self::Categorized { classes, .. } => classes
+                .iter()
+                .map(|c| LegendItem { label: c.label.clone(), symbol: c.symbol, kind: lk })
+                .collect(),
+            Self::Graduated { breaks, colors, .. } => {
+                let mut out = Vec::new();
+                if breaks.len() < 2 || colors.is_empty() {
+                    return out;
+                }
+                for (i, color) in colors.iter().enumerate() {
+                    let Some((&lo, &hi)) = breaks.get(i..).and_then(|s| s.first().zip(s.get(1))) else {
+                        break;
+                    };
+                    out.push(LegendItem {
+                        label: format!("{} – {}", compact_number(lo), compact_number(hi)),
+                        symbol: Symbol::polygon(*color),
+                        kind: lk,
+                    });
+                }
+                out
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 数值格式
+
+/// `140` / `23.6K` / `1.4B` —— 图例与状态栏共用。
+pub fn compact_number(v: f64) -> String {
+    let a = v.abs();
+    let (scaled, suffix) = if a >= 1e12 {
+        (v / 1e12, "T")
+    } else if a >= 1e9 {
+        (v / 1e9, "B")
+    } else if a >= 1e6 {
+        (v / 1e6, "M")
+    } else if a >= 1e3 {
+        (v / 1e3, "K")
+    } else {
+        (v, "")
+    };
+    if suffix.is_empty() {
+        return format!("{}", v.round() as i64);
+    }
+    let s = format!("{scaled:.1}");
+    let s = s.trim_end_matches(".0");
+    format!("{s}{suffix}")
+}
+
+// ------------------------------------------------------------------ 图层
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SourceRef {
+    /// 编译进二进制的示例数据集。
+    Builtin(&'static str),
+    File(String),
+    None,
+}
+
+#[derive(Clone, Debug)]
+pub struct Layer {
+    pub id: LayerId,
+    pub name: String,
+    pub kind: GeometryKind,
+    pub visible: bool,
+    pub expanded: bool,
+    pub symbology: Symbology,
+    pub source: SourceRef,
+    pub feature_count: usize,
+    /// `1:min_scale` 之外不画（`None` = 无下限）。
+    pub min_scale: Option<f64>,
+    pub max_scale: Option<f64>,
+}
+
+impl Layer {
+    pub fn legend_items(&self) -> Vec<LegendItem> {
+        self.symbology.items(self.kind)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct LayerGroup {
+    pub id: LayerId,
+    pub name: String,
+    pub visible: bool,
+    pub expanded: bool,
+    pub children: Vec<LayerId>,
+}
+
+// ------------------------------------------------------------------ 页面
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Orientation {
+    Portrait,
+    Landscape,
+}
+
+#[derive(Clone, Debug)]
+pub struct PageSetup {
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub orientation: Orientation,
+    pub margin_mm: f64,
+    pub dpi: u16,
+}
+
+impl Default for PageSetup {
+    fn default() -> Self {
+        Self { width_mm: 210.0, height_mm: 297.0, orientation: Orientation::Portrait, margin_mm: 12.0, dpi: 300 }
+    }
+}
+
+impl PageSetup {
+    /// 应用方向后的 (宽, 高)，单位 mm。
+    pub fn size_mm(&self) -> (f64, f64) {
+        let (w, h) = (self.width_mm, self.height_mm);
+        match self.orientation {
+            Orientation::Portrait => (w.min(h), w.max(h)),
+            Orientation::Landscape => (w.max(h), w.min(h)),
+        }
+    }
+
+    pub fn size_px(&self) -> (u32, u32) {
+        let (w, h) = self.size_mm();
+        let k = f64::from(self.dpi) / 25.4;
+        ((w * k).round() as u32, (h * k).round() as u32)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ProjectMeta {
+    pub title: String,
+    pub author: String,
+    pub organization: String,
+    pub date: String,
+}
+
+// ------------------------------------------------------------------ 地图系列
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MapFit {
+    /// 按当前页要素的包围盒，`margin_pct` 为外扩比例。
+    FeatureExtent { margin_pct: f64 },
+    FixedScale { scale: f64, center: Option<[f64; 2]> },
+    FixedExtent { bbox: BBox },
+    WholeCoverage { margin_pct: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageQuery {
+    All,
+    Selection(Vec<usize>),
+    Expression(String),
+    ValueList(Vec<String>),
+}
+
+#[derive(Clone, Debug)]
+pub struct SortKey {
+    pub field: String,
+    pub ascending: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct MapSeries {
+    pub enabled: bool,
+    pub coverage: Option<LayerId>,
+    pub name_field: String,
+    pub sort: Vec<SortKey>,
+    pub query: PageQuery,
+    pub page_name_template: String,
+    pub skip_empty: bool,
+}
+
+impl Default for MapSeries {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            coverage: None,
+            name_field: String::new(),
+            sort: Vec::new(),
+            query: PageQuery::All,
+            page_name_template: "{atlas}_{num:03}_{name}".to_string(),
+            skip_empty: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PageEntry {
+    pub feature: usize,
+    pub key: String,
+    pub label: String,
+    pub page_no: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PageIndex {
+    pub pages: Vec<PageEntry>,
+    pub source_rev: u64,
+    pub hash: u64,
+}
+
+// ------------------------------------------------------------------ 元素
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RectMm {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl RectMm {
+    pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
+        Self { x, y, w, h }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TextSpan {
+    Literal(String),
+    /// `[% ... %]` 里的表达式源文本。
+    Expr(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Debug)]
+pub struct TextElement {
+    pub spans: Vec<TextSpan>,
+    pub font_size_pt: f32,
+    pub bold: bool,
+    pub color: Rgba,
+    pub align: TextAlign,
+}
+
+#[derive(Clone, Debug)]
+pub struct MapFrame {
+    pub fit: MapFit,
+    pub border: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct LegendElement {
+    pub title: Option<String>,
+    pub font_size_pt: f32,
+    pub columns: u8,
+}
+
+#[derive(Clone, Debug)]
+pub enum ElementKind {
+    MapFrame(MapFrame),
+    Legend(LegendElement),
+    Text(TextElement),
+    ScaleBar,
+    NorthArrow,
+    Overview,
+}
+
+#[derive(Clone, Debug)]
+pub struct Element {
+    pub id: ElementId,
+    pub name: String,
+    pub rect: RectMm,
+    pub visible: bool,
+    pub locked: bool,
+    pub z: i32,
+    pub kind: ElementKind,
+}
+
+// ------------------------------------------------------------------ 工程
+
+#[derive(Clone, Debug)]
+pub struct Project {
+    pub version: u32,
+    pub meta: ProjectMeta,
+    pub page: PageSetup,
+    pub layers: Vec<Layer>,
+    pub groups: Vec<LayerGroup>,
+    pub series: MapSeries,
+    pub elements: Vec<Element>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            meta: ProjectMeta::default(),
+            page: PageSetup::default(),
+            layers: Vec::new(),
+            groups: Vec::new(),
+            series: MapSeries::default(),
+            elements: Vec::new(),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 测试
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_number_formats() {
+        assert_eq!(compact_number(140.0), "140");
+        assert_eq!(compact_number(23_600_000.0), "23.6M");
+        assert_eq!(compact_number(1_397_715_000.0), "1.4B");
+        assert_eq!(compact_number(500.0), "500");
+    }
+
+    #[test]
+    fn graduated_items_pair_breaks_and_colors() {
+        let sym = Symbology::Graduated {
+            field: "pop_est".into(),
+            breaks: vec![140.0, 23.6e6, 1.4e9],
+            colors: vec![Rgba::rgb(1, 2, 3), Rgba::rgb(4, 5, 6)],
+        };
+        let items = sym.items(GeometryKind::Polygon);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].label, "140 – 23.6M");
+        assert_eq!(items[1].label, "23.6M – 1.4B");
+    }
+
+    #[test]
+    fn bbox_fit_aspect_expands_the_shorter_side() {
+        let b = BBox::new(0.0, 0.0, 10.0, 10.0);
+        let f = b.fit_aspect(2.0);
+        assert!((f.width() - 20.0).abs() < 1e-9);
+        assert!((f.height() - 10.0).abs() < 1e-9);
+    }
+}
