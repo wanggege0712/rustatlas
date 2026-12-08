@@ -386,9 +386,7 @@ impl RustAtlas {
                 };
                 self.state.push_log(msg);
             }
-            "select.clear" => {
-                self.state.status.selected_features = 0;
-            }
+            "select.clear" => self.state.clear_selection(),
             "doc.close" => {
                 if self.state.tabs.len() > 1 {
                     let i = self.state.active_tab;

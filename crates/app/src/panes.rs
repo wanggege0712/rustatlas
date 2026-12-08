@@ -1320,6 +1320,9 @@ pub fn doc_tabs(ui: &mut Ui, state: &mut AppState) {
 
 pub fn status(ui: &mut Ui, state: &AppState) {
     let s = &state.status;
+    // 选择集是唯一事实来源，这里现算 —— 之前在 AppStatus 里存了一份计数，
+    // "清除选择"只清了计数、没清选择集，橙色框和"仅选中（3）"都还留着。
+    let picked = state.selection_count();
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let small = |t: String| RichText::new(t).size(10.0).color(TEXT_WEAK);
@@ -1341,7 +1344,7 @@ pub fn status(ui: &mut Ui, state: &AppState) {
         sep(ui);
         ui.label(small(s.crs.clone()));
         sep(ui);
-        ui.label(small(format!("所选要素 {}", s.selected_features)));
+        ui.label(small(format!("所选要素 {}", picked)));
         sep(ui);
         ui.label(small(s.message.clone()));
 

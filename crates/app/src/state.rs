@@ -61,7 +61,6 @@ pub struct StatusInfo {
     pub lon: f64,
     pub lat: f64,
     pub crs: String,
-    pub selected_features: usize,
     pub frame_ms: f32,
     pub fps: f32,
     pub gpu_jobs: usize,
@@ -78,7 +77,6 @@ impl Default for StatusInfo {
             lon: 0.0,
             lat: 0.0,
             crs: "WGS 84 / Web Mercator".to_owned(),
-            selected_features: 0,
             frame_ms: 0.0,
             fps: 0.0,
             gpu_jobs: 0,
@@ -379,12 +377,10 @@ impl AppState {
         } else {
             set.insert(index);
         }
-        self.status.selected_features = self.selection_count();
     }
 
     pub fn clear_selection(&mut self) {
         self.selection.clear();
-        self.status.selected_features = 0;
     }
 
     pub fn selection_count(&self) -> usize {
