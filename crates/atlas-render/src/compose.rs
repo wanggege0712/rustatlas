@@ -629,13 +629,41 @@ fn draw_scale_bar(
     let h = 1.6 * k;
     let x0 = r.x;
     let y0 = r.y + r.h - h;
-    c.fill_rect(RectPx::new(x0, y0, px * 0.5, h), TEXT);
-    c.stroke_rect(RectPx::new(x0 + px * 0.5, y0, px * 0.5, h), TEXT, 0.5);
+
+    // 四段黑白相间，和纸质地图的比例尺一个样子：两段太像"进度条"，
+    // 读图时没法用它估中间距离。
+    const SEGS: usize = 4;
+    let seg = px / SEGS as f32;
+    for i in 0..SEGS {
+        let x = x0 + i as f32 * seg;
+        let cell = RectPx::new(x, y0, seg, h);
+        if i % 2 == 0 {
+            c.fill_rect(cell, TEXT);
+        } else {
+            c.fill_rect(cell, Rgba::rgb(255, 255, 255));
+            c.stroke_rect(cell, TEXT, 0.5);
+        }
+    }
+    c.stroke_rect(RectPx::new(x0, y0, px, h), TEXT, 0.5);
 
     let size = pt_to_px(7.0, k);
-    c.text("0", [x0, y0 - size * 1.2], size, TEXT, Anchor::Start);
-    let label = mapview::format_distance(meters);
-    c.text(&label, [x0 + px, y0 - size * 1.2], size, TEXT, Anchor::End);
+    let ty = y0 - size * 1.5;
+    c.text("0", [x0, ty], size, TEXT, Anchor::Start);
+    // 中点标签：四段的意义就在于能读出一半是多少
+    c.text(
+        &mapview::format_distance(meters * 0.5),
+        [x0 + px * 0.5, ty],
+        size,
+        TEXT,
+        Anchor::Middle,
+    );
+    c.text(
+        &mapview::format_distance(meters),
+        [x0 + px, ty],
+        size,
+        TEXT,
+        Anchor::End,
+    );
 }
 
 // ------------------------------------------------------------------ 指北针
