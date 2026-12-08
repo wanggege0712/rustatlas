@@ -7,4 +7,5 @@ authors.workspace = true
 description = "通用 UI 组件：Ribbon、面板、图标与控件。只依赖内核模型和 egui。"
 
 [dependencies]
+atlas-core.workspace = true
 egui.workspace = true

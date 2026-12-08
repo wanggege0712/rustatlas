@@ -1,6 +1,7 @@
 //! 字体装配。
 //!
-//! - CJK：按候选路径列表逐个尝试，全部失败时返回 `None`，由界面明确提示。
+//! - CJK：候选路径在 `atlas_core::font`，导出端用同一份 —— 字体不同，字宽就不同，
+//!   图例的换行位置会在屏幕和导出版里不一致。
 //! - 图标：只取 Phosphor 的 `.ttf`，注册成独立的 `FontFamily::Name("icons")`。
 //!   不用 `egui-phosphor` 的 egui 绑定 —— 它和 egui 主版本强绑定，升级会卡住。
 
@@ -18,29 +19,11 @@ pub struct FontReport {
     pub icon_loaded: bool,
 }
 
-/// 候选：`(路径, .ttc 内的 face index)`。
-const CJK_CANDIDATES: &[(&str, u32)] = &[
-    (r"C:\Windows\Fonts\msyh.ttc", 0),
-    (r"C:\Windows\Fonts\msyh.ttf", 0),
-    (r"C:\Windows\Fonts\Deng.ttf", 0),
-    (r"C:\Windows\Fonts\simhei.ttf", 0),
-    (r"C:\Windows\Fonts\simsun.ttc", 0),
-    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
-    (
-        "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
-        0,
-    ),
-    ("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 0),
-    ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
-    ("/System/Library/Fonts/PingFang.ttc", 0),
-    ("/System/Library/Fonts/STHeiti Light.ttc", 0),
-];
-
 pub fn install(ctx: &egui::Context) -> FontReport {
     let mut fonts = egui::FontDefinitions::default();
     let mut report = FontReport::default();
 
-    if let Some((path, index, bytes)) = load_cjk() {
+    if let Some((path, index, bytes)) = atlas_core::font::load_system_cjk() {
         let blob: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes);
         fonts.font_data.insert(
             CJK_FAMILY.to_owned(),
@@ -76,15 +59,6 @@ pub fn install(ctx: &egui::Context) -> FontReport {
 
     ctx.set_fonts(fonts);
     report
-}
-
-fn load_cjk() -> Option<(String, u32, Vec<u8>)> {
-    for (path, index) in CJK_CANDIDATES {
-        if let Ok(bytes) = std::fs::read(path) {
-            return Some(((*path).to_owned(), *index, bytes));
-        }
-    }
-    None
 }
 
 /// 图标字体的 `FontId`。
