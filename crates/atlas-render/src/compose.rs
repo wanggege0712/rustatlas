@@ -337,12 +337,16 @@ fn classes_in_extent(
     set
 }
 
-/// 图例的一行：文字、符号（带几何类型）、字色、行高。
+/// 图例的一行：文字、符号（带几何类型）、字色、行高、是否为标题。
+///
+/// `is_title` 必须显式存：早先是靠"这一行是不是画在框顶"来判断的，
+/// 图例关掉标题时，第一个图层名就顶在框顶，于是被当成标题放大了一号。
 type LegendRow = (
     String,
     Option<(atlas_core::Symbol, atlas_core::GeometryKind)>,
     Rgba,
     f32,
+    bool,
 );
 
 fn draw_legend(
@@ -366,7 +370,7 @@ fn draw_legend(
     let mut rows: Vec<LegendRow> = Vec::new();
     if let Some(t) = &l.title {
         let h = c.measure(t, title_size).1 * 1.35;
-        rows.push((t.clone(), None, TEXT, h));
+        rows.push((t.clone(), None, TEXT, h, true));
     }
     let mut omitted = 0usize;
     for layer in &input.project.layers {
@@ -375,7 +379,7 @@ fn draw_legend(
         }
         let kind = layer.kind;
         let h = c.measure(&layer.name, size).1 * 1.35;
-        rows.push((layer.name.clone(), None, TEXT, h));
+        rows.push((layer.name.clone(), None, TEXT, h, false));
         // 只列本页地图框里真出现的类别；数据集缺失或范围未知时退回全量。
         let items = layer.legend_items();
         let visible: Option<Vec<_>> = extent.and_then(|ext| {
@@ -401,13 +405,13 @@ fn draw_legend(
             let sw = (it.symbol, kind);
             let text = format!("  {}", it.label);
             let h = c.measure(&text, size).1 * 1.35;
-            rows.push((text, Some(sw), TEXT, h));
+            rows.push((text, Some(sw), TEXT, h, false));
         }
     }
     if omitted > 0 {
         let text = format!("  … 其余 {omitted} 项");
         let h = c.measure(&text, size).1 * 1.35;
-        rows.push((text, None, TEXT, h));
+        rows.push((text, None, TEXT, h, false));
     }
 
     // 按「图层」分块：一个图层的名字和它的类别必须待在同一列，
@@ -459,7 +463,7 @@ fn draw_legend(
         let mut y = rect.y + pad;
         let col_x = rect.x + pad + ci as f32 * col_w;
         for block in col {
-            for (text, sw, color, h) in block {
+            for (text, sw, color, h, is_title) in block {
                 let h = *h;
                 if y + h > rect.bottom() - pad * 0.5 {
                     break;
@@ -499,12 +503,8 @@ fn draw_legend(
                     }
                     x += swatch[0] + 2.0 * k;
                 } else {
-                    // 标题行用大一号字，和类别拉开层次。
-                    let ts = if y <= rect.y + pad + 0.5 {
-                        title_size
-                    } else {
-                        size
-                    };
+                    // 标题行用大一号字，和类别拉开层次；判断看行标记，不看位置。
+                    let ts = if *is_title { title_size } else { size };
                     c.text(text, [x, y], ts, *color, Anchor::Start);
                     y += h;
                     continue;
