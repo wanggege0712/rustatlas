@@ -26,7 +26,10 @@ const CJK_CANDIDATES: &[(&str, u32)] = &[
     (r"C:\Windows\Fonts\simhei.ttf", 0),
     (r"C:\Windows\Fonts\simsun.ttc", 0),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
-    ("/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf", 0),
+    (
+        "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
+        0,
+    ),
     ("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 0),
     ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
     ("/System/Library/Fonts/PingFang.ttc", 0),
@@ -39,9 +42,10 @@ pub fn install(ctx: &egui::Context) -> FontReport {
 
     if let Some((path, index, bytes)) = load_cjk() {
         let blob: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes);
-        fonts
-            .font_data
-            .insert(CJK_FAMILY.to_owned(), Arc::new(egui::FontData::from_blob(blob, index)));
+        fonts.font_data.insert(
+            CJK_FAMILY.to_owned(),
+            Arc::new(egui::FontData::from_blob(blob, index)),
+        );
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             fonts
                 .families
@@ -56,11 +60,13 @@ pub fn install(ctx: &egui::Context) -> FontReport {
     let icon_blob: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(PHOSPHOR);
     fonts.font_data.insert(
         ICON_FAMILY.to_owned(),
-        Arc::new(egui::FontData::from_blob(icon_blob, 0).tweak(egui::FontTweak {
-            y_offset_factor: 0.08,
-            scale: 1.0,
-            ..Default::default()
-        })),
+        Arc::new(
+            egui::FontData::from_blob(icon_blob, 0).tweak(egui::FontTweak {
+                y_offset_factor: 0.08,
+                scale: 1.0,
+                ..Default::default()
+            }),
+        ),
     );
     fonts.families.insert(
         egui::FontFamily::Name(ICON_FAMILY.into()),

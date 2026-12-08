@@ -46,7 +46,11 @@ fn engineering() -> Vec<Group> {
         .large(Item::large(icons::COPY, "另存为", "project.save_as"))
         .row(&[Item::small(icons::NOTEBOOK, "打包工程", "project.pack")]);
     let recent = Group::new("最近")
-        .row(&[Item::small(icons::LIST_BULLETS, "最近打开", "project.recent")])
+        .row(&[Item::small(
+            icons::LIST_BULLETS,
+            "最近打开",
+            "project.recent",
+        )])
         .row(&[Item::small(icons::GEAR, "选项", "app.options")]);
     vec![create, save, recent]
 }
@@ -106,11 +110,14 @@ fn data() -> Vec<Group> {
                 Item::small(icons::GLOBE, "瓦片服务", "data.add_tile"),
             ]),
         Group::new("查询与字段")
-            .row(&[Item::small(icons::FUNNEL, "定义查询", "data.definition_query")])
+            .row(&[Item::small(
+                icons::FUNNEL,
+                "定义查询",
+                "data.definition_query",
+            )])
             .row(&[Item::small(icons::TABLE, "字段", "data.fields")])
             .row(&[Item::small(icons::ARROWS_LEFT_RIGHT, "连接", "data.join")]),
-        Group::new("地理处理")
-            .large(Item::large(icons::TOOLBOX, "工具箱", "analysis.toolbox")),
+        Group::new("地理处理").large(Item::large(icons::TOOLBOX, "工具箱", "analysis.toolbox")),
     ]
 }
 
@@ -126,8 +133,11 @@ fn style() -> Vec<Group> {
         Group::new("色带")
             .row(&[Item::small(icons::SQUARE, "色带库", "style.ramps")])
             .row(&[Item::small(icons::MAGIC_WAND, "随机配色", "style.random")]),
-        Group::new("注记")
-            .row(&[Item::small(icons::TEXT_T, "标注转注记", "label.to_annotation")]),
+        Group::new("注记").row(&[Item::small(
+            icons::TEXT_T,
+            "标注转注记",
+            "label.to_annotation",
+        )]),
     ]
 }
 
@@ -204,8 +214,7 @@ fn publish() -> Vec<Group> {
             .large(Item::large(icons::FILE_PDF, "导出 PDF", "atlas.export"))
             .large(Item::large(icons::IMAGE, "导出图片", "export.image"))
             .row(&[Item::small(icons::PRINTER, "打印", "print.map")]),
-        Group::new("报表")
-            .large_disabled(icons::NOTEBOOK, "报表", "export.report"),
+        Group::new("报表").large_disabled(icons::NOTEBOOK, "报表", "export.report"),
     ]
 }
 
@@ -214,8 +223,7 @@ fn plugins() -> Vec<Group> {
         Group::new("插件")
             .large(Item::large(icons::TOOLBOX, "插件管理", "plugin.manager"))
             .row(&[Item::small(icons::LIST, "已安装", "plugin.installed")]),
-        Group::new("开发")
-            .row(&[Item::small(icons::FILE, "开发文档", "plugin.docs")]),
+        Group::new("开发").row(&[Item::small(icons::FILE, "开发文档", "plugin.docs")]),
     ]
 }
 
@@ -238,8 +246,7 @@ fn help() -> Vec<Group> {
         Group::new("帮助")
             .large(Item::large(icons::BOOK_OPEN, "文档", "help.docs"))
             .row(&[Item::small(icons::LIST, "快捷键", "help.shortcuts")]),
-        Group::new("关于")
-            .row(&[Item::small(icons::GLOBE, "关于 RustAtlas", "help.about")]),
+        Group::new("关于").row(&[Item::small(icons::GLOBE, "关于 RustAtlas", "help.about")]),
     ]
 }
 
@@ -253,13 +260,15 @@ pub fn left(ui: &mut Ui, state: &mut AppState) {
                 ui.painter()
                     .layout_no_wrap((*label).to_owned(), FontId::proportional(11.5), TEXT);
             let w = galley.size().x + 26.0;
-            let (rect, resp) =
-                ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
             let p = ui.painter();
             if i == state.left_tab {
                 p.rect_filled(rect, 0.0, PANEL);
                 p.rect_filled(
-                    Rect::from_min_size(egui::pos2(rect.min.x + 4.0, rect.max.y - 2.0), Vec2::new(rect.width() - 8.0, 2.0)),
+                    Rect::from_min_size(
+                        egui::pos2(rect.min.x + 4.0, rect.max.y - 2.0),
+                        Vec2::new(rect.width() - 8.0, 2.0),
+                    ),
                     0.0,
                     ACCENT,
                 );
@@ -267,7 +276,10 @@ pub fn left(ui: &mut Ui, state: &mut AppState) {
                 p.rect_filled(rect, 0.0, HOVER);
             }
             p.galley(
-                egui::pos2(rect.center().x - galley.size().x * 0.5, rect.center().y - galley.size().y * 0.5),
+                egui::pos2(
+                    rect.center().x - galley.size().x * 0.5,
+                    rect.center().y - galley.size().y * 0.5,
+                ),
                 galley,
                 if i == state.left_tab { TEXT } else { TEXT_WEAK },
             );
@@ -361,10 +373,8 @@ fn layers_panel(ui: &mut Ui, state: &mut AppState) {
 }
 
 fn group_row(ui: &mut Ui, _state: &mut AppState, name: &str, count: usize) {
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 24.0),
-        Sense::click(),
-    );
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::click());
     let p = ui.painter();
     if resp.hovered() {
         p.rect_filled(rect, 0.0, HOVER);
@@ -415,10 +425,8 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
     let first_symbol = items.first().map(|i| i.symbol.fill);
 
     let indent = 20.0;
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 23.0),
-        Sense::click(),
-    );
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 23.0), Sense::click());
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -438,7 +446,11 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
         p.text(
             egui::pos2(rect.min.x + indent, rect.center().y),
             Align2::CENTER_CENTER,
-            if expanded { icons::CARET_DOWN } else { icons::CARET_RIGHT },
+            if expanded {
+                icons::CARET_DOWN
+            } else {
+                icons::CARET_RIGHT
+            },
             icon_font(9.0),
             TEXT_FAINT,
         );
@@ -455,7 +467,13 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
             egui::StrokeKind::Inside,
         );
         if visible {
-            p.text(cb.center(), Align2::CENTER_CENTER, "✓", FontId::proportional(8.0), Color32::WHITE);
+            p.text(
+                cb.center(),
+                Align2::CENTER_CENTER,
+                "✓",
+                FontId::proportional(8.0),
+                Color32::WHITE,
+            );
         }
         // 几何类型图标
         p.text(
@@ -501,10 +519,8 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
     // 展开的图例
     if expanded {
         for it in items.iter().take(8) {
-            let (r, _) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width(), 16.0),
-                Sense::hover(),
-            );
+            let (r, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), Sense::hover());
             let p = ui.painter();
             let sw = Rect::from_min_size(
                 egui::pos2(r.min.x + indent + 30.0, r.center().y - 4.5),
@@ -516,7 +532,10 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
                 }
                 atlas_core::LegendKind::Line => {
                     p.line_segment(
-                        [egui::pos2(sw.min.x, sw.center().y), egui::pos2(sw.max.x, sw.center().y)],
+                        [
+                            egui::pos2(sw.min.x, sw.center().y),
+                            egui::pos2(sw.max.x, sw.center().y),
+                        ],
                         Stroke::new(1.6, c32(it.symbol.stroke)),
                     );
                 }
@@ -534,10 +553,8 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
             );
         }
         if items.len() > 8 {
-            let (r, _) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width(), 14.0),
-                Sense::hover(),
-            );
+            let (r, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
             ui.painter().text(
                 egui::pos2(r.min.x + indent + 50.0, r.center().y),
                 Align2::LEFT_CENTER,
@@ -558,10 +575,8 @@ fn browser_panel(ui: &mut Ui, state: &mut AppState) {
         "assets/icons/Phosphor.ttf",
         "samples/（M1 接入 SHP）",
     ] {
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), 22.0),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::click());
         if resp.hovered() {
             ui.painter().rect_filled(rect, 3.0, HOVER);
         }
@@ -598,7 +613,13 @@ pub fn right(ui: &mut Ui, state: &mut AppState) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(4.0);
-            widgets::section_header(ui, icons::BOOK, "地图册", &mut state.atlas_open, Some(ATLAS_TOOLS.len()));
+            widgets::section_header(
+                ui,
+                icons::BOOK,
+                "地图册",
+                &mut state.atlas_open,
+                Some(ATLAS_TOOLS.len()),
+            );
             if state.atlas_open {
                 for tool in ATLAS_TOOLS {
                     let item = tool_item(tool, true);
@@ -611,13 +632,17 @@ pub fn right(ui: &mut Ui, state: &mut AppState) {
                 }
             }
 
-            widgets::section_header(ui, icons::TOOLBOX, "插件", &mut state.plugin_open, Some(PLUGINS.len()));
+            widgets::section_header(
+                ui,
+                icons::TOOLBOX,
+                "插件",
+                &mut state.plugin_open,
+                Some(PLUGINS.len()),
+            );
             if state.plugin_open {
                 for p in PLUGINS {
-                    let (rect, resp) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 40.0),
-                        Sense::click(),
-                    );
+                    let (rect, resp) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
                     let pnt = ui.painter();
                     if resp.hovered() {
                         pnt.rect_filled(rect, 3.0, HOVER);
@@ -639,7 +664,11 @@ pub fn right(ui: &mut Ui, state: &mut AppState) {
                     pnt.text(
                         egui::pos2(rect.min.x + 34.0, rect.min.y + 22.0),
                         Align2::LEFT_TOP,
-                        format!("v{} · {}", p.version, if p.enabled { "已启用" } else { "未启用" }),
+                        format!(
+                            "v{} · {}",
+                            p.version,
+                            if p.enabled { "已启用" } else { "未启用" }
+                        ),
                         FontId::proportional(10.0),
                         TEXT_FAINT,
                     );
@@ -647,7 +676,13 @@ pub fn right(ui: &mut Ui, state: &mut AppState) {
             }
 
             let geo_count = GEO_TOOLS.len();
-            widgets::section_header(ui, icons::WRENCH, "分析工具", &mut state.geo_open, Some(geo_count));
+            widgets::section_header(
+                ui,
+                icons::WRENCH,
+                "分析工具",
+                &mut state.geo_open,
+                Some(geo_count),
+            );
             if state.geo_open {
                 let mut last_group: Option<ToolGroup> = None;
                 for tool in GEO_TOOLS {
@@ -683,7 +718,11 @@ fn icon_for(g: ToolGroup) -> &'static str {
 }
 
 pub fn open_layout(state: &mut AppState) {
-    let n = state.tabs.iter().filter(|t| t.kind == DocKind::Layout).count();
+    let n = state
+        .tabs
+        .iter()
+        .filter(|t| t.kind == DocKind::Layout)
+        .count();
     state.tabs.push(crate::state::DocTab {
         kind: DocKind::Layout,
         title: format!("布局 {}", n + 1),
@@ -710,9 +749,11 @@ pub fn doc_tabs(ui: &mut Ui, state: &mut AppState) {
                 title.push('*');
             }
             let icon = state.tabs[i].kind.icon();
-            let galley =
-                ui.painter()
-                    .layout_no_wrap(title.clone(), FontId::proportional(11.5), if active { TEXT } else { TEXT_WEAK });
+            let galley = ui.painter().layout_no_wrap(
+                title.clone(),
+                FontId::proportional(11.5),
+                if active { TEXT } else { TEXT_WEAK },
+            );
             let w = galley.size().x + 52.0;
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
             let p = ui.painter();
@@ -727,7 +768,10 @@ pub fn doc_tabs(ui: &mut Ui, state: &mut AppState) {
                 p.rect_filled(rect, 0.0, HOVER);
             }
             p.line_segment(
-                [egui::pos2(rect.max.x - 0.5, rect.min.y + 6.0), egui::pos2(rect.max.x - 0.5, rect.max.y - 6.0)],
+                [
+                    egui::pos2(rect.max.x - 0.5, rect.min.y + 6.0),
+                    egui::pos2(rect.max.x - 0.5, rect.max.y - 6.0),
+                ],
                 Stroke::new(1.0, BORDER),
             );
             p.text(
@@ -808,10 +852,18 @@ pub fn layout_placeholder(ui: &mut Ui, state: &mut AppState) {
         (avail.width(), avail.width() / page_ratio)
     };
     let page = Rect::from_center_size(rect.center(), Vec2::new(pw, ph));
-    ui.painter()
-        .rect_filled(page.translate(Vec2::new(2.0, 3.0)), 0.0, Color32::from_black_alpha(18));
+    ui.painter().rect_filled(
+        page.translate(Vec2::new(2.0, 3.0)),
+        0.0,
+        Color32::from_black_alpha(18),
+    );
     ui.painter().rect_filled(page, 0.0, Color32::WHITE);
-    ui.painter().rect_stroke(page, 0.0, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        page,
+        0.0,
+        Stroke::new(1.0, BORDER),
+        egui::StrokeKind::Inside,
+    );
 
     let inner = page.shrink(24.0);
     ui.painter().rect_stroke(
@@ -867,13 +919,19 @@ pub fn status(ui: &mut Ui, state: &AppState) {
         ui.label(small(s.message.clone()));
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(format!("{:.0} ms", s.frame_ms)).size(10.0).color(TEXT_FAINT));
-            sep(ui);
             ui.label(
-                RichText::new(format!("{:.0} fps", s.fps))
+                RichText::new(format!("{:.0} ms", s.frame_ms))
                     .size(10.0)
-                    .color(if s.frame_ms > 16.7 { atlas_ui::WARN } else { TEXT_FAINT }),
+                    .color(TEXT_FAINT),
             );
+            sep(ui);
+            ui.label(RichText::new(format!("{:.0} fps", s.fps)).size(10.0).color(
+                if s.frame_ms > 16.7 {
+                    atlas_ui::WARN
+                } else {
+                    TEXT_FAINT
+                },
+            ));
             sep(ui);
             ui.label(small(format!("{} GPU 任务", s.gpu_jobs)));
         });

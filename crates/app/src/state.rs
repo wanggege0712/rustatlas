@@ -107,7 +107,11 @@ pub struct AppState {
 impl AppState {
     pub fn new() -> Self {
         let project = crate::demo::demo_project();
-        let selected = project.layers.iter().find(|l| l.name == "Countries").map(|l| l.id);
+        let selected = project
+            .layers
+            .iter()
+            .find(|l| l.name == "Countries")
+            .map(|l| l.id);
         Self {
             tabs: vec![DocTab::map("World")],
             active_tab: 0,

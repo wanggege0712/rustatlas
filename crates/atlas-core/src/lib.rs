@@ -74,7 +74,12 @@ impl BBox {
     };
 
     pub const fn new(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Self {
-        Self { min_x, min_y, max_x, max_y }
+        Self {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        }
     }
 
     pub fn is_valid(&self) -> bool {
@@ -95,7 +100,10 @@ impl BBox {
     }
 
     pub fn center(&self) -> [f64; 2] {
-        [(self.min_x + self.max_x) * 0.5, (self.min_y + self.max_y) * 0.5]
+        [
+            (self.min_x + self.max_x) * 0.5,
+            (self.min_y + self.max_y) * 0.5,
+        ]
     }
 
     pub fn include(&mut self, x: f64, y: f64) {
@@ -120,7 +128,12 @@ impl BBox {
         }
         let dx = self.width() * pct;
         let dy = self.height() * pct;
-        Self::new(self.min_x - dx, self.min_y - dy, self.max_x + dx, self.max_y + dy)
+        Self::new(
+            self.min_x - dx,
+            self.min_y - dy,
+            self.max_x + dx,
+            self.max_y + dy,
+        )
     }
 
     /// 把包围盒调成与目标宽高比一致（用于「按要素适应」保持留白均匀）。
@@ -162,15 +175,30 @@ pub struct Symbol {
 
 impl Symbol {
     pub fn polygon(fill: Rgba) -> Self {
-        Self { fill, stroke: fill.with_alpha(200), width: 0.6, radius: 0.0 }
+        Self {
+            fill,
+            stroke: fill.with_alpha(200),
+            width: 0.6,
+            radius: 0.0,
+        }
     }
 
     pub fn line(stroke: Rgba, width: f32) -> Self {
-        Self { fill: stroke, stroke, width, radius: 0.0 }
+        Self {
+            fill: stroke,
+            stroke,
+            width,
+            radius: 0.0,
+        }
     }
 
     pub fn point(fill: Rgba, radius: f32) -> Self {
-        Self { fill, stroke: Rgba::rgb(255, 255, 255), width: 1.0, radius }
+        Self {
+            fill,
+            stroke: Rgba::rgb(255, 255, 255),
+            width: 1.0,
+            radius,
+        }
     }
 }
 
@@ -201,8 +229,15 @@ pub struct Category {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Symbology {
     Single(Symbol),
-    Categorized { field: String, classes: Vec<Category> },
-    Graduated { field: String, breaks: Vec<f64>, colors: Vec<Rgba> },
+    Categorized {
+        field: String,
+        classes: Vec<Category>,
+    },
+    Graduated {
+        field: String,
+        breaks: Vec<f64>,
+        colors: Vec<Rgba>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,7 +277,11 @@ impl Symbology {
             }],
             Self::Categorized { classes, .. } => classes
                 .iter()
-                .map(|c| LegendItem { label: c.label.clone(), symbol: c.symbol, kind: lk })
+                .map(|c| LegendItem {
+                    label: c.label.clone(),
+                    symbol: c.symbol,
+                    kind: lk,
+                })
                 .collect(),
             Self::Graduated { breaks, colors, .. } => {
                 let mut out = Vec::new();
@@ -250,7 +289,8 @@ impl Symbology {
                     return out;
                 }
                 for (i, color) in colors.iter().enumerate() {
-                    let Some((&lo, &hi)) = breaks.get(i..).and_then(|s| s.first().zip(s.get(1))) else {
+                    let Some((&lo, &hi)) = breaks.get(i..).and_then(|s| s.first().zip(s.get(1)))
+                    else {
                         break;
                     };
                     out.push(LegendItem {
@@ -348,7 +388,13 @@ pub struct PageSetup {
 
 impl Default for PageSetup {
     fn default() -> Self {
-        Self { width_mm: 210.0, height_mm: 297.0, orientation: Orientation::Portrait, margin_mm: 12.0, dpi: 300 }
+        Self {
+            width_mm: 210.0,
+            height_mm: 297.0,
+            orientation: Orientation::Portrait,
+            margin_mm: 12.0,
+            dpi: 300,
+        }
     }
 }
 
@@ -382,10 +428,19 @@ pub struct ProjectMeta {
 #[derive(Clone, Debug, PartialEq)]
 pub enum MapFit {
     /// 按当前页要素的包围盒，`margin_pct` 为外扩比例。
-    FeatureExtent { margin_pct: f64 },
-    FixedScale { scale: f64, center: Option<[f64; 2]> },
-    FixedExtent { bbox: BBox },
-    WholeCoverage { margin_pct: f64 },
+    FeatureExtent {
+        margin_pct: f64,
+    },
+    FixedScale {
+        scale: f64,
+        center: Option<[f64; 2]>,
+    },
+    FixedExtent {
+        bbox: BBox,
+    },
+    WholeCoverage {
+        margin_pct: f64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

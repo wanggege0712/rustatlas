@@ -94,15 +94,38 @@ pub fn builtin_world() -> &'static WorldData {
             countries: raw
                 .countries
                 .into_iter()
-                .map(|c| Country { name: c.n, pop: c.p, rings: c.r })
+                .map(|c| Country {
+                    name: c.n,
+                    pop: c.p,
+                    rings: c.r,
+                })
                 .collect(),
             places: raw
                 .places
                 .into_iter()
-                .map(|p| Place { name: p.n, pop: p.p, lon: p.x, lat: p.y })
+                .map(|p| Place {
+                    name: p.n,
+                    pop: p.p,
+                    lon: p.x,
+                    lat: p.y,
+                })
                 .collect(),
-            rivers: raw.rivers.into_iter().map(|r| River { name: r.n, line: r.l }).collect(),
-            lakes: raw.lakes.into_iter().map(|l| Lake { name: l.n, rings: l.r }).collect(),
+            rivers: raw
+                .rivers
+                .into_iter()
+                .map(|r| River {
+                    name: r.n,
+                    line: r.l,
+                })
+                .collect(),
+            lakes: raw
+                .lakes
+                .into_iter()
+                .map(|l| Lake {
+                    name: l.n,
+                    rings: l.r,
+                })
+                .collect(),
         }
     })
 }

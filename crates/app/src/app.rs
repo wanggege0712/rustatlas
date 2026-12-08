@@ -24,7 +24,10 @@ impl RustAtlas {
         }
         state.push_log("RustAtlas 0.1.0 启动（M0 外壳）");
         let _ = &fonts;
-        Self { state, last_central: egui::Vec2::new(1200.0, 700.0) }
+        Self {
+            state,
+            last_central: egui::Vec2::new(1200.0, 700.0),
+        }
     }
 
     fn tick(&mut self, ctx: &egui::Context) {
@@ -34,8 +37,8 @@ impl RustAtlas {
         while self.state.frame_times.len() > 60 {
             self.state.frame_times.pop_front();
         }
-        let avg: f32 = self.state.frame_times.iter().sum::<f32>()
-            / self.state.frame_times.len().max(1) as f32;
+        let avg: f32 =
+            self.state.frame_times.iter().sum::<f32>() / self.state.frame_times.len().max(1) as f32;
         self.state.status.frame_ms = avg;
         self.state.status.fps = if avg > 0.01 { 1000.0 / avg } else { 0.0 };
         self.state.status.gpu_jobs = 0;
@@ -54,7 +57,11 @@ impl RustAtlas {
             "view.graticule" => {
                 let g = self.state.doc().show_graticule;
                 self.state.doc_mut().show_graticule = !g;
-                let msg = if g { "经纬网：关" } else { "经纬网：开" };
+                let msg = if g {
+                    "经纬网：关"
+                } else {
+                    "经纬网：开"
+                };
                 self.state.push_log(msg);
             }
             "select.clear" => {
@@ -82,9 +89,11 @@ impl RustAtlas {
         let doc = self.state.doc().extent;
         let area = self.last_central.max(egui::Vec2::splat(1.0));
         let screen = atlas_render::ScreenRect::new(0.0, 0.0, area.x, area.y);
-        let view = atlas_render::View { extent: doc, screen };
-        self.state.doc_mut().extent =
-            view.zoomed_at(area.x * 0.5, area.y * 0.5, factor).extent;
+        let view = atlas_render::View {
+            extent: doc,
+            screen,
+        };
+        self.state.doc_mut().extent = view.zoomed_at(area.x * 0.5, area.y * 0.5, factor).extent;
     }
 
     fn show_doc(&mut self, ui: &mut egui::Ui) {

@@ -6,7 +6,7 @@
 
 use atlas_core::{Layer, Rgba, SourceRef, Symbology};
 use atlas_io::builtin_world;
-use atlas_render::{project, unproject, ScreenRect, View};
+use atlas_render::{ScreenRect, View, project, unproject};
 use atlas_ui::fonts::icon_font;
 use atlas_ui::icons;
 use atlas_ui::{ACCENT, BORDER, TEXT, TEXT_WEAK};
@@ -30,7 +30,11 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     let aspect = f64::from(rect.width() / rect.height().max(1.0));
     {
         let e = state.doc().extent;
-        let cur = if e.height() > 0.0 { e.width() / e.height() } else { aspect };
+        let cur = if e.height() > 0.0 {
+            e.width() / e.height()
+        } else {
+            aspect
+        };
         if (cur - aspect).abs() > 0.01 {
             let fitted = e.fit_aspect(aspect);
             state.doc_mut().extent = fitted;
@@ -44,7 +48,12 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     let graticule = doc.show_graticule;
     let view = View {
         extent,
-        screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width().max(1.0), rect.height().max(1.0)),
+        screen: ScreenRect::new(
+            rect.min.x,
+            rect.min.y,
+            rect.width().max(1.0),
+            rect.height().max(1.0),
+        ),
     };
 
     let painter = ui.painter_at(rect);
@@ -208,11 +217,7 @@ fn draw_layers(painter: &Painter, state: &AppState, view: View) {
         if sx < 0.0 || sy < 0.0 {
             continue;
         }
-        let galley = painter.layout_no_wrap(
-            p.name.clone(),
-            FontId::proportional(9.5),
-            LABEL,
-        );
+        let galley = painter.layout_no_wrap(p.name.clone(), FontId::proportional(9.5), LABEL);
         let r = Rect::from_min_size(
             egui::pos2(sx + 3.0, sy - galley.size().y * 0.5),
             galley.size(),
@@ -293,13 +298,7 @@ fn fill_ring(painter: &Painter, view: View, ring: &[[f32; 2]], fill: Color32, st
     painter.add(Shape::line(outline, stroke));
 }
 
-fn draw_overview_furniture(
-    _ui: &Ui,
-    painter: &Painter,
-    state: &AppState,
-    view: View,
-    rect: Rect,
-) {
+fn draw_overview_furniture(_ui: &Ui, painter: &Painter, state: &AppState, view: View, rect: Rect) {
     // 指北针
     let c = egui::pos2(rect.min.x + 30.0, rect.min.y + 30.0);
     painter.circle_filled(c, 15.0, Color32::from_white_alpha(210));
@@ -331,7 +330,11 @@ fn draw_overview_furniture(
         let x0 = rect.min.x + 22.0;
         let y0 = rect.max.y - 28.0;
         let h = 6.0;
-        painter.rect_filled(Rect::from_min_size(egui::pos2(x0, y0), Vec2::new(px * 0.5, h)), 0.0, TEXT);
+        painter.rect_filled(
+            Rect::from_min_size(egui::pos2(x0, y0), Vec2::new(px * 0.5, h)),
+            0.0,
+            TEXT,
+        );
         painter.rect_stroke(
             Rect::from_min_size(egui::pos2(x0 + px * 0.5, y0), Vec2::new(px * 0.5, h)),
             0.0,
@@ -419,21 +422,37 @@ fn zoom_buttons(ui: &mut Ui, state: &mut AppState, rect: Rect) {
             p.circle_filled(r.center(), 13.0, Color32::from_white_alpha(235));
             p.circle_stroke(r.center(), 13.0, Stroke::new(1.0, BORDER));
         }
-        p.text(r.center(), Align2::CENTER_CENTER, *icon, icon_font(13.0), TEXT);
+        p.text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            *icon,
+            icon_font(13.0),
+            TEXT,
+        );
         if resp.clicked() {
             let center = rect.center();
             match i {
                 0 => {
                     let v = View {
                         extent: state.doc().extent,
-                        screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
+                        screen: ScreenRect::new(
+                            rect.min.x,
+                            rect.min.y,
+                            rect.width(),
+                            rect.height(),
+                        ),
                     };
                     state.doc_mut().extent = v.zoomed_at(center.x, center.y, 1.6).extent;
                 }
                 1 => {
                     let v = View {
                         extent: state.doc().extent,
-                        screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
+                        screen: ScreenRect::new(
+                            rect.min.x,
+                            rect.min.y,
+                            rect.width(),
+                            rect.height(),
+                        ),
                     };
                     state.doc_mut().extent = v.zoomed_at(center.x, center.y, 1.0 / 1.6).extent;
                 }
@@ -444,7 +463,6 @@ fn zoom_buttons(ui: &mut Ui, state: &mut AppState, rect: Rect) {
         y += 30.0;
     }
 }
-
 
 #[cfg(test)]
 mod triangulate_tests {
@@ -458,8 +476,10 @@ mod triangulate_tests {
         for c in &w.countries {
             for r in &c.rings {
                 pts += r.len();
-                let flat: Vec<f64> =
-                    r.iter().flat_map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+                let flat: Vec<f64> = r
+                    .iter()
+                    .flat_map(|p| [f64::from(p[0]), f64::from(p[1])])
+                    .collect();
                 match earcutr::earcut(&flat, &[], 2) {
                     Ok(t) if t.is_empty() => empty += 1,
                     Ok(_) => ok += 1,
@@ -470,7 +490,13 @@ mod triangulate_tests {
         println!("rings ok={ok} fail={fail} empty={empty} points={pts}");
         println!("countries={} places={}", w.countries.len(), w.places.len());
         let c0 = &w.countries[0];
-        println!("c0 name={} rings={} first={} pt0={:?}", c0.name, c0.rings.len(), c0.rings[0].len(), c0.rings[0][0]);
+        println!(
+            "c0 name={} rings={} first={} pt0={:?}",
+            c0.name,
+            c0.rings.len(),
+            c0.rings[0].len(),
+            c0.rings[0][0]
+        );
         assert!(ok > 100);
     }
 }

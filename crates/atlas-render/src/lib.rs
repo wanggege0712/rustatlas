@@ -110,7 +110,10 @@ impl View {
         let nh = (self.extent.height() / factor).clamp(1e-9, 4.0);
         let mut e = BBox::new(wx - nw * 0.5, wy - nh * 0.5, wx + nw * 0.5, wy + nh * 0.5);
         e = e.fit_aspect(f64::from(self.screen.w / self.screen.h.max(1.0)));
-        Self { extent: e, screen: self.screen }
+        Self {
+            extent: e,
+            screen: self.screen,
+        }
     }
 
     pub fn panned(&self, dx_px: f32, dy_px: f32) -> Self {

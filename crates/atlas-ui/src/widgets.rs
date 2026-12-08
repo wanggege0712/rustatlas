@@ -16,7 +16,11 @@ pub fn section_header(ui: &mut Ui, icon: &str, title: &str, open: &mut bool, cou
     if resp.hovered() {
         p.rect_filled(rect, 0.0, HOVER);
     }
-    let caret = if *open { crate::icons::CARET_DOWN } else { crate::icons::CARET_RIGHT };
+    let caret = if *open {
+        crate::icons::CARET_DOWN
+    } else {
+        crate::icons::CARET_RIGHT
+    };
     p.text(
         egui::pos2(rect.min.x + 6.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -109,13 +113,23 @@ pub fn icon_tip(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
     if !ui.is_rect_visible(rect) {
         return false;
     }
-    let color = if enabled { TEXT_WEAK } else { Color32::from_rgb(0xC8, 0xCE, 0xD6) };
+    let color = if enabled {
+        TEXT_WEAK
+    } else {
+        Color32::from_rgb(0xC8, 0xCE, 0xD6)
+    };
     {
         let p = ui.painter();
         if resp.hovered() && enabled {
             p.rect_filled(rect, 3.0, HOVER);
         }
-        p.text(rect.center(), egui::Align2::CENTER_CENTER, icon, icon_font(12.0), color);
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            icon,
+            icon_font(12.0),
+            color,
+        );
     }
     let clicked = resp.clicked() && enabled;
     resp.on_hover_text(tip);
@@ -163,7 +177,8 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
         .layout_no_wrap(text.to_owned(), FontId::proportional(10.0), color);
     let size = Vec2::new(galley.size().x + 8.0, galley.size().y + 1.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, 3.0, color.gamma_multiply(0.12));
+    ui.painter()
+        .rect_filled(rect, 3.0, color.gamma_multiply(0.12));
     ui.painter()
         .galley(egui::pos2(rect.min.x + 4.0, rect.min.y), galley, color);
 }

@@ -33,15 +33,33 @@ pub struct Item {
 
 impl Item {
     pub const fn large(icon: &'static str, label: &'static str, cmd: Cmd) -> Self {
-        Self { icon, label, cmd, enabled: true, size: Size::Large }
+        Self {
+            icon,
+            label,
+            cmd,
+            enabled: true,
+            size: Size::Large,
+        }
     }
 
     pub const fn small(icon: &'static str, label: &'static str, cmd: Cmd) -> Self {
-        Self { icon, label, cmd, enabled: true, size: Size::Small }
+        Self {
+            icon,
+            label,
+            cmd,
+            enabled: true,
+            size: Size::Small,
+        }
     }
 
     pub const fn large_disabled(icon: &'static str, label: &'static str, cmd: Cmd) -> Self {
-        Self { icon, label, cmd, enabled: false, size: Size::Large }
+        Self {
+            icon,
+            label,
+            cmd,
+            enabled: false,
+            size: Size::Large,
+        }
     }
 }
 
@@ -53,7 +71,11 @@ pub struct Group {
 
 impl Group {
     pub fn new(title: &'static str) -> Self {
-        Self { title, larges: Vec::new(), rows: Vec::new() }
+        Self {
+            title,
+            larges: Vec::new(),
+            rows: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -83,7 +105,8 @@ pub fn tabs(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
         ui.add_space(4.0);
         for (i, label) in labels.iter().enumerate() {
             let galley =
-                ui.painter().layout_no_wrap((*label).to_owned(), FontId::proportional(12.5), TEXT);
+                ui.painter()
+                    .layout_no_wrap((*label).to_owned(), FontId::proportional(12.5), TEXT);
             let w = galley.size().x + 22.0;
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, TAB_BAR_HEIGHT), Sense::click());
             if !ui.is_rect_visible(rect) {
@@ -218,9 +241,12 @@ fn large_button(ui: &mut Ui, item: &Item) -> Option<Cmd> {
 
 fn small_button(ui: &mut Ui, item: &Item) -> Option<Cmd> {
     let color = if item.enabled { TEXT } else { TEXT_FAINT };
-    let icon_galley = ui.painter().layout_no_wrap(item.icon.to_owned(), icon_font(13.0), color);
+    let icon_galley = ui
+        .painter()
+        .layout_no_wrap(item.icon.to_owned(), icon_font(13.0), color);
     let text_galley =
-        ui.painter().layout_no_wrap(item.label.to_owned(), FontId::proportional(11.0), color);
+        ui.painter()
+            .layout_no_wrap(item.label.to_owned(), FontId::proportional(11.0), color);
     let w = icon_galley.size().x + text_galley.size().x + 12.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w.max(52.0), 20.0), Sense::click());
     if !ui.is_rect_visible(rect) {
@@ -232,7 +258,10 @@ fn small_button(ui: &mut Ui, item: &Item) -> Option<Cmd> {
             p.rect_filled(rect, 3.0, HOVER);
         }
         p.galley(
-            egui::pos2(rect.min.x + 5.0, rect.center().y - icon_galley.size().y * 0.5),
+            egui::pos2(
+                rect.min.x + 5.0,
+                rect.center().y - icon_galley.size().y * 0.5,
+            ),
             icon_galley.clone(),
             color,
         );
