@@ -283,8 +283,16 @@ impl RustAtlas {
             "data.add" | "data.add_vector" => self.import_dialog(),
             "export.map" | "export.image" => self.export_png_dialog(),
             "export.pdf" => self.export_pdf_dialog(),
-            "atlas.wizard" | "layout.new" | "project.new_map" => {
+            "atlas.wizard" | "layout.new" | "project.new_map" | "atlas.series" => {
                 crate::panes::open_layout(&mut self.state);
+            }
+            // 「导出」在地图册功能组里，指的是整本 PDF，不是当前页 PNG。
+            "atlas.export" | "export.atlas" => self.export_pdf_dialog(),
+            "atlas.refresh" => {
+                self.state.rebuild_pages();
+                let n = self.state.page_total();
+                self.state.push_log(format!("地图册已刷新：{n} 页"));
+                self.state.status.message = format!("{n} 页");
             }
             "view.zoom_all" => {
                 self.state.doc_mut().extent = crate::state::world_extent();

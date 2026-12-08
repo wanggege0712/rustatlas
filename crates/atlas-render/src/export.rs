@@ -33,6 +33,16 @@ pub struct ExportPage<'a> {
     pub coverage: Option<&'a Arc<VectorLayer>>,
 }
 
+/// 页面在给定 dpi 下的像素尺寸。PNG 与 PDF 必须共用这一份算法 ——
+/// 差一个像素就够让两种导出的版面错位。
+fn page_raster_size(project: &Project, dpi: f32) -> (u32, u32, f32) {
+    let (w_mm, h_mm) = project.page.size_mm();
+    let px_per_mm = dpi / 25.4;
+    let width = (w_mm as f32 * px_per_mm).round().max(1.0) as u32;
+    let height = (h_mm as f32 * px_per_mm).round().max(1.0) as u32;
+    (width, height, px_per_mm)
+}
+
 /// 多页导出的结果。
 #[derive(Clone, Debug)]
 pub struct PdfReport {
@@ -50,10 +60,7 @@ pub fn export_png(
     page: ExportPage<'_>,
 ) -> Result<ExportReport, String> {
     let started = std::time::Instant::now();
-    let (w_mm, h_mm) = project.page.size_mm();
-    let px_per_mm = dpi / 25.4;
-    let width = (w_mm as f32 * px_per_mm).round().max(1.0) as u32;
-    let height = (h_mm as f32 * px_per_mm).round().max(1.0) as u32;
+    let (width, height, px_per_mm) = page_raster_size(project, dpi);
 
     let text =
         TextEngine::from_system().ok_or_else(|| "找不到可用的中文字体，无法导出".to_string())?;
@@ -100,10 +107,7 @@ pub fn export_pdf(
     coverage: Option<&Arc<VectorLayer>>,
 ) -> Result<PdfReport, String> {
     let started = std::time::Instant::now();
-    let (w_mm, h_mm) = project.page.size_mm();
-    let px_per_mm = dpi / 25.4;
-    let width = (w_mm as f32 * px_per_mm).round().max(1.0) as u32;
-    let height = (h_mm as f32 * px_per_mm).round().max(1.0) as u32;
+    let (width, height, px_per_mm) = page_raster_size(project, dpi);
 
     let text =
         TextEngine::from_system().ok_or_else(|| "找不到可用的中文字体，无法导出".to_string())?;
@@ -111,6 +115,7 @@ pub fn export_pdf(
         .ok_or_else(|| format!("无法创建 {width}×{height} 的画布"))?;
 
     // MediaBox 用 pt：1 pt = 1/72 in。
+    let (w_mm, h_mm) = project.page.size_mm();
     let page_w_pt = w_mm as f32 * 72.0 / 25.4;
     let page_h_pt = h_mm as f32 * 72.0 / 25.4;
 
