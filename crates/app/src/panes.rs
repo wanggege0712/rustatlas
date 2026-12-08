@@ -638,6 +638,11 @@ pub fn right(ui: &mut Ui, state: &mut AppState) {
         ui.separator();
     }
 
+    // 选中图层时先把符号摆出来：颜色/线宽/虚线是"调到像样"最常动的东西，
+    // 藏在二级菜单里没人找得到。
+    layer_style_panel(ui, state);
+    ui.separator();
+
     ui.horizontal(|ui| {
         ui.label(RichText::new("工具").size(11.5).color(TEXT_WEAK));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -905,6 +910,141 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
             ],
         ),
     ]
+}
+
+/// 选中图层的符号编辑。
+///
+/// 只做单符号：分类/分级符号要先解决"改的是哪一类"，那是另一件事。
+fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
+    let Some(id) = state.selected_layer else {
+        return;
+    };
+    let Some(pos) = state.project.layers.iter().position(|l| l.id == id) else {
+        return;
+    };
+
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("样式 · {}", state.project.layers[pos].name))
+                .size(10.5)
+                .color(TEXT_WEAK),
+        );
+    });
+
+    if !matches!(
+        state.project.layers[pos].symbology,
+        atlas_core::Symbology::Single(_)
+    ) {
+        ui.label(
+            RichText::new("按类别/分级着色，暂不支持逐项编辑")
+                .size(9.5)
+                .color(TEXT_FAINT),
+        );
+        return;
+    }
+
+    let is_line = state.project.layers[pos].kind == atlas_core::GeometryKind::Line;
+    let is_point = state.project.layers[pos].kind == atlas_core::GeometryKind::Point;
+
+    let layer = &mut state.project.layers[pos];
+    let atlas_core::Symbology::Single(sym) = &mut layer.symbology else {
+        return;
+    };
+
+    let mut fill =
+        egui::Color32::from_rgba_unmultiplied(sym.fill.r, sym.fill.g, sym.fill.b, sym.fill.a);
+    let mut stroke = egui::Color32::from_rgba_unmultiplied(
+        sym.stroke.r,
+        sym.stroke.g,
+        sym.stroke.b,
+        sym.stroke.a,
+    );
+
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("填充").size(9.5).color(TEXT_FAINT));
+        if ui.color_edit_button_srgba(&mut fill).changed() {
+            sym.fill = atlas_core::Rgba::new(fill.r(), fill.g(), fill.b(), 255);
+        }
+        ui.label(RichText::new("描边").size(9.5).color(TEXT_FAINT));
+        if ui.color_edit_button_srgba(&mut stroke).changed() {
+            sym.stroke = atlas_core::Rgba::new(stroke.r(), stroke.g(), stroke.b(), 255);
+        }
+    });
+
+    ui.horizontal(|ui| {
+        if is_point {
+            ui.label(RichText::new("半径").size(9.5).color(TEXT_FAINT));
+            ui.add(
+                egui::DragValue::new(&mut sym.radius)
+                    .speed(0.2)
+                    .range(0.5..=24.0),
+            );
+        } else {
+            ui.label(RichText::new("线宽").size(9.5).color(TEXT_FAINT));
+            ui.add(
+                egui::DragValue::new(&mut sym.width)
+                    .speed(0.1)
+                    .range(0.2..=12.0),
+            );
+        }
+        if is_line || !is_point {
+            let mut dashed = sym.dash.is_some();
+            if ui
+                .checkbox(&mut dashed, RichText::new("虚线").size(9.5))
+                .changed()
+            {
+                sym.dash = if dashed { Some([10.0, 5.0]) } else { None };
+            }
+            if let Some(d) = &mut sym.dash {
+                ui.add(
+                    egui::DragValue::new(&mut d[0])
+                        .speed(0.5)
+                        .range(1.0..=60.0)
+                        .prefix("实"),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut d[1])
+                        .speed(0.5)
+                        .range(1.0..=60.0)
+                        .prefix("空"),
+                );
+            }
+        }
+    });
+
+    // 标注：点图层可选一个字段直接当标签。
+    if is_point {
+        let fields: Vec<String> = state
+            .datasets
+            .get(&id)
+            .map(|d| d.fields.iter().map(|f| f.name.clone()).collect())
+            .unwrap_or_default();
+        let current = match state.project.layers[pos].label_spans.first() {
+            Some(atlas_core::TextSpan::Expr(n)) => n.clone(),
+            _ => String::new(),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("标注").size(9.5).color(TEXT_FAINT));
+            egui::ComboBox::from_id_salt("label_field")
+                .selected_text(if current.is_empty() {
+                    "无".to_string()
+                } else {
+                    current.clone()
+                })
+                .width(110.0)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_empty(), "无").clicked() {
+                        state.project.layers[pos].label_spans.clear();
+                    }
+                    for f in &fields {
+                        if ui.selectable_label(*f == current, f).clicked() {
+                            state.project.layers[pos].label_spans =
+                                vec![atlas_core::TextSpan::Expr(f.clone())];
+                        }
+                    }
+                });
+        });
+    }
 }
 
 fn query_text(q: &atlas_core::PageQuery) -> String {
