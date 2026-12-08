@@ -407,6 +407,7 @@ version = "0.1.0"
 dependencies = [
  "atlas-core",
  "fontdue",
+ "image",
  "tiny-skia 0.12.0",
 ]
 
@@ -1679,6 +1680,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

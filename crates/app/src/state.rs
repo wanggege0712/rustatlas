@@ -87,6 +87,11 @@ impl Default for StatusInfo {
     }
 }
 
+pub struct ExportJob {
+    pub rx: std::sync::mpsc::Receiver<Result<String, String>>,
+    pub label: String,
+}
+
 pub struct AppState {
     pub project: Project,
     pub tabs: Vec<DocTab>,
@@ -112,6 +117,8 @@ pub struct AppState {
     pub export_request: bool,
     pub page_index: atlas_core::PageIndex,
     pub page_cursor: u32,
+    /// 后台导出任务：导出 8 页要十几秒，不能让界面卡住。
+    pub export_job: Option<ExportJob>,
     pub frame_times: VecDeque<f32>,
 }
 
@@ -156,6 +163,7 @@ impl AppState {
             export_request: false,
             page_index: atlas_core::PageIndex::default(),
             page_cursor: 1,
+            export_job: None,
             frame_times: VecDeque::with_capacity(64),
             project,
         }

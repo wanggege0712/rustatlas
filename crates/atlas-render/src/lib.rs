@@ -11,6 +11,7 @@ pub mod crs;
 pub mod export;
 pub mod font;
 pub mod mapview;
+pub mod pdf;
 pub mod raster;
 
 /// 地球赤道周长（米），Web Mercator 的比例基准。

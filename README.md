@@ -16,7 +16,9 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 
 ![第 5 页](docs/export-page5.png)
 
-## 当前状态：M3（地图系列 / 页面索引 / 翻页）
+8 页整本：[docs/atlas-sample.pdf](docs/atlas-sample.pdf)
+
+## 当前状态：M4（多页 PDF 导出）
 
 界面骨架 + 真实的矢量数据链路已经打通：读 `.shp`、按 `.prj` 解算投影、
 分级/分类设色、自动缩放到图层范围。
@@ -41,6 +43,8 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 - **地图系列**：覆盖层每个要素一页；页面索引一次构建，翻页只移游标
 - **地图框跟随页**：`MapFit::FeatureExtent` 让每页围着当前要素展开（默认 4% 外扩）
 - **字段表达式**：`[% 名称 %]` 取覆盖层字段，`@page_number` / `@page_count` / `@page_name`
+- **多页 PDF**：自写最小 PDF 写入器（每页一张 JPEG / `DCTDecode`），8 页 A4 约 2.7 MB；
+  导出放后台线程，不阻塞界面
 - 地图框按元素锁定图层（`MapFrame.focus`），图例与比例尺跟随它，不会和框里的内容对不上
 - 文本支持 `@atlas_name` / `@page_number` / `@page_count` 动态替换
 - CJK 字体按候选路径加载；图标用 Phosphor `.ttf` 独立 family
@@ -51,6 +55,7 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 |---|---|
 | M2 | ✅ 版式编辑器 + `compose` + PNG 导出 |
 | M3 | ✅ 页面索引、翻页、地图框跟随；动态图例（按页过滤）待做 |
+| M4 | ✅ 多页 PDF 导出（逐页 `compose` → JPEG → PDF），后台线程 |
 | M3 | 动态图例（按页过滤 + 两遍测量）、表达式引擎（`[% %]`、@page_number、字段）|
 | M4 | 地图系列：布局向导、覆盖层、页面查询、排序、页面导航 |
 | M5 | 刷新地图册与差异报告 |

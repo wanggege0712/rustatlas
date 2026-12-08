@@ -8,10 +8,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atlas_core::vector::VectorLayer;
-use atlas_core::{LayerId, PageEntry, Project};
+use atlas_core::{LayerId, PageEntry, PageIndex, Project, Rgba};
 
+use crate::canvas::Canvas;
 use crate::compose::{ComposeInput, compose};
 use crate::font::TextEngine;
+use crate::pdf::{PdfBuilder, PdfPage};
 use crate::raster::SkiaCanvas;
 
 #[derive(Clone, Debug)]
@@ -29,6 +31,14 @@ pub struct ExportPage<'a> {
     pub page_count: u32,
     pub page_entry: Option<&'a PageEntry>,
     pub coverage: Option<&'a Arc<VectorLayer>>,
+}
+
+/// 多页导出的结果。
+#[derive(Clone, Debug)]
+pub struct PdfReport {
+    pub path: String,
+    pub pages: usize,
+    pub millis: u64,
 }
 
 /// 导出一页版面为 PNG。`dpi` 一般取 `project.page.dpi`。
@@ -73,6 +83,84 @@ pub fn export_png(
         path: path.display().to_string(),
         width,
         height,
+        millis: started.elapsed().as_millis() as u64,
+    })
+}
+
+/// 逐页导出成一本多页 PDF。
+///
+/// 页序就是 `PageIndex` 的顺序（页面查询与排序已在建索引时做完）；索引为空时
+/// 出一张单页，方便"还没配系列"的版面也能交付。
+pub fn export_pdf(
+    project: &Project,
+    datasets: &HashMap<LayerId, Arc<VectorLayer>>,
+    dpi: f32,
+    path: &Path,
+    pages: &PageIndex,
+    coverage: Option<&Arc<VectorLayer>>,
+) -> Result<PdfReport, String> {
+    let started = std::time::Instant::now();
+    let (w_mm, h_mm) = project.page.size_mm();
+    let px_per_mm = dpi / 25.4;
+    let width = (w_mm as f32 * px_per_mm).round().max(1.0) as u32;
+    let height = (h_mm as f32 * px_per_mm).round().max(1.0) as u32;
+
+    let text =
+        TextEngine::from_system().ok_or_else(|| "找不到可用的中文字体，无法导出".to_string())?;
+    let mut canvas = SkiaCanvas::new(width, height, px_per_mm, &text)
+        .ok_or_else(|| format!("无法创建 {width}×{height} 的画布"))?;
+
+    // MediaBox 用 pt：1 pt = 1/72 in。
+    let page_w_pt = w_mm as f32 * 72.0 / 25.4;
+    let page_h_pt = h_mm as f32 * 72.0 / 25.4;
+
+    let entries: Vec<Option<&PageEntry>> = if pages.pages.is_empty() {
+        vec![None]
+    } else {
+        pages.pages.iter().map(Some).collect()
+    };
+    let count = entries.len() as u32;
+
+    let mut pdf = PdfBuilder::new();
+    for (i, entry) in entries.iter().enumerate() {
+        let input = ComposeInput {
+            page: &project.page,
+            project,
+            datasets,
+            page_no: i as u32 + 1,
+            page_count: count,
+            atlas_name: &project.meta.title,
+            page_name: entry.map(|e| e.label.as_str()),
+            guides: false,
+            page_entry: *entry,
+            coverage,
+        };
+        canvas.clear(Rgba::WHITE);
+        compose(&input, &mut canvas);
+
+        let mut jpeg: Vec<u8> = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92);
+        enc.encode(
+            &canvas.to_rgb(),
+            canvas.width(),
+            canvas.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| format!("JPEG 编码失败（第 {} 页）：{e}", i + 1))?;
+
+        pdf.push(PdfPage {
+            jpeg,
+            px_w: canvas.width(),
+            px_h: canvas.height(),
+            width_pt: page_w_pt,
+            height_pt: page_h_pt,
+        });
+    }
+
+    pdf.write(path)?;
+    Ok(PdfReport {
+        path: path.display().to_string(),
+        pages: pdf.len(),
         millis: started.elapsed().as_millis() as u64,
     })
 }

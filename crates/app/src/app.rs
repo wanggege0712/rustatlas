@@ -49,6 +49,27 @@ impl RustAtlas {
             state.page_cursor = n.max(1);
         }
 
+        // 无头导出整本：`RUSTATLAS_EXPORT_PDF=out.pdf rustatlas 面.shp`
+        if let Ok(out) = std::env::var("RUSTATLAS_EXPORT_PDF") {
+            if state.project.elements.is_empty() {
+                crate::panes::open_layout(&mut state);
+            }
+            let dpi = f32::from(state.project.page.dpi);
+            let coverage = state.coverage_dataset();
+            match atlas_render::export::export_pdf(
+                &state.project,
+                &state.datasets,
+                dpi,
+                Path::new(&out),
+                &state.page_index,
+                coverage,
+            ) {
+                Ok(r) => eprintln!("导出 PDF {} · {} 页 · {} ms", r.path, r.pages, r.millis),
+                Err(e) => eprintln!("导出失败：{e}"),
+            }
+            std::process::exit(0);
+        }
+
         // 无头导出：`RUSTATLAS_EXPORT=out.png rustatlas 面.shp`
         if let Ok(out) = std::env::var("RUSTATLAS_EXPORT") {
             if state.project.elements.is_empty() {
@@ -167,6 +188,71 @@ impl RustAtlas {
         }
     }
 
+    /// 导出整本 PDF。放到后台线程：8 页 300 dpi 要十几秒，同步做会让窗口"未响应"。
+    fn export_pdf_async(&mut self, path: std::path::PathBuf) {
+        let project = self.state.project.clone();
+        let datasets = self.state.datasets.clone();
+        let pages = self.state.page_index.clone();
+        let coverage = self.state.coverage_dataset().cloned();
+        let dpi = f32::from(self.state.project.page.dpi);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = atlas_render::export::export_pdf(
+                &project,
+                &datasets,
+                dpi,
+                &path,
+                &pages,
+                coverage.as_ref(),
+            )
+            .map(|r| format!("已导出 {} · {} 页 · {} ms", r.path, r.pages, r.millis));
+            let _ = tx.send(r);
+        });
+        self.state.export_job = Some(crate::state::ExportJob {
+            rx,
+            label: "PDF".to_string(),
+        });
+        self.state.push_log("开始导出 PDF…");
+    }
+
+    fn export_pdf_dialog(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("PDF", &["pdf"])
+            .set_file_name("atlas.pdf")
+            .save_file()
+        else {
+            return;
+        };
+        self.export_pdf_async(path);
+    }
+
+    /// 拉一次后台导出的结果。
+    fn poll_export_job(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.state.export_job else {
+            return;
+        };
+        match job.rx.try_recv() {
+            Ok(Ok(msg)) => {
+                self.state.push_log(msg);
+                self.state.status.message = "导出完成".to_string();
+                self.state.export_job = None;
+            }
+            Ok(Err(e)) => {
+                self.state.push_log(format!("导出失败：{e}"));
+                self.state.status.message = "导出失败".to_string();
+                self.state.export_job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let label = job.label.clone();
+                self.state.status.message = format!("正在导出 {label}…");
+                ctx.request_repaint_after(std::time::Duration::from_millis(200))
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.state.export_job = None;
+            }
+        }
+    }
+
     fn import_dialog(&mut self) {
         let picked = rfd::FileDialog::new()
             .add_filter("矢量数据", &["shp", "geojson", "json"])
@@ -196,6 +282,7 @@ impl RustAtlas {
         match cmd {
             "data.add" | "data.add_vector" => self.import_dialog(),
             "export.map" | "export.image" => self.export_png_dialog(),
+            "export.pdf" => self.export_pdf_dialog(),
             "atlas.wizard" | "layout.new" | "project.new_map" => {
                 crate::panes::open_layout(&mut self.state);
             }
@@ -382,6 +469,7 @@ impl eframe::App for RustAtlas {
             self.state.export_request = false;
             self.export_png_dialog();
         }
+        self.poll_export_job(&ctx);
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             self.last_central = ui.available_size();

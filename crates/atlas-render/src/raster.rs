@@ -28,6 +28,37 @@ impl<'a> SkiaCanvas<'a> {
         })
     }
 
+    pub fn width(&self) -> u32 {
+        self.pixmap.width()
+    }
+
+    pub fn height(&self) -> u32 {
+        self.pixmap.height()
+    }
+
+    /// 去预乘的 RGB 字节，供 JPEG/PDF 编码用。
+    ///
+    /// tiny-skia 的 `data()` 是**预乘** RGBA：半透明像素的 RGB 已经被 alpha 乘过。
+    /// 直接当 RGB 用会让抗锯齿边缘发黑，所以要除掉 alpha。
+    pub fn to_rgb(&self) -> Vec<u8> {
+        let data = self.pixmap.data();
+        let mut out = Vec::with_capacity(data.len() / 4 * 3);
+        for px in data.chunks_exact(4) {
+            let a = px[3] as u32;
+            if a == 255 {
+                out.extend_from_slice(&px[..3]);
+            } else if a == 0 {
+                out.extend_from_slice(&[255, 255, 255]);
+            } else {
+                for c in &px[..3] {
+                    let v = (*c as u32 * 255 + a / 2).checked_div(a).unwrap_or(255);
+                    out.push(v.min(255) as u8);
+                }
+            }
+        }
+        out
+    }
+
     pub fn save_png(&self, path: &Path) -> Result<(), String> {
         let bytes = self
             .pixmap
