@@ -112,6 +112,10 @@ pub struct AppState {
     pub plugin_open: bool,
     pub geo_open: bool,
     pub basemap: usize,
+    /// 影像底图（一张，垫在所有图层下面）。
+    pub basemap_image: Option<atlas_core::Basemap>,
+    /// 底图的 egui 纹理；`basemap_image` 变了就置空，下一帧重建。
+    pub basemap_tex: Option<egui::TextureHandle>,
     pub basemap_open: bool,
     pub status: StatusInfo,
     pub log: VecDeque<String>,
@@ -177,6 +181,8 @@ impl AppState {
             export_job: None,
             pending_command: None,
             selection: std::collections::BTreeMap::new(),
+            basemap_image: None,
+            basemap_tex: None,
             frame_times: VecDeque::with_capacity(64),
             project,
         }
@@ -418,6 +424,19 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
 }
 
 impl AppState {
+    /// 读一张 GeoTIFF 当底图。失败时返回错误给调用方记日志。
+    pub fn load_basemap(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let bm = atlas_io::raster::read_geotiff(path)?;
+        let ext = bm.extent;
+        self.push_log(format!(
+            "已加载底图 {}：{}×{}，{:.4}–{:.4}°E / {:.4}–{:.4}°N",
+            bm.name, bm.width, bm.height, ext.min_x, ext.max_x, ext.min_y, ext.max_y
+        ));
+        self.basemap_image = Some(bm);
+        self.basemap_tex = None;
+        Ok(())
+    }
+
     /// 选中/取消一个要素。`additive` 为假时先清空（普通单击）。
     pub fn select_feature(&mut self, layer: atlas_core::LayerId, index: usize, additive: bool) {
         if !additive {

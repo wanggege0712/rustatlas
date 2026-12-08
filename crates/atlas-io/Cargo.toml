@@ -12,3 +12,4 @@ atlas-render.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shapefile = "0.9.0"
+tiff = "0.11"

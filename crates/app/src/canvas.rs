@@ -50,8 +50,50 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         ),
     };
 
+    // 底图纹理按需建一次（与版式视图共用同一份 state.basemap_tex）。
+    if state.basemap_image.is_some() && state.basemap_tex.is_none() {
+        let img = state
+            .basemap_image
+            .as_ref()
+            .map(|b| egui::ColorImage::from_rgb([b.width as usize, b.height as usize], &b.rgb));
+        if let Some(img) = img {
+            state.basemap_tex = Some(ui.ctx().load_texture("basemap", img, Default::default()));
+        }
+    }
+
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, OCEAN);
+
+    // 地图视图的底图：直接铺在整个视图上（版式那边由 compose 负责）。
+    if let Some(bm) = &state.basemap_image
+        && let Some(tex) = state.basemap_tex.as_ref()
+    {
+        let v = View {
+            extent: state.doc().extent,
+            screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
+        };
+        let [x0, y0] = atlas_render::project(bm.extent.min_x, bm.extent.max_y);
+        let [x1, y1] = atlas_render::project(bm.extent.max_x, bm.extent.min_y);
+        let img = atlas_core::BBox::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));
+        let inter = img.intersect(&v.extent);
+        if inter.is_valid() && img.width() > 0.0 && img.height() > 0.0 {
+            let uv = [
+                ((inter.min_x - img.min_x) / img.width()) as f32,
+                ((inter.min_y - img.min_y) / img.height()) as f32,
+                ((inter.max_x - img.min_x) / img.width()) as f32,
+                ((inter.max_y - img.min_y) / img.height()) as f32,
+            ];
+            let p0 = v.to_screen(inter.min_x, inter.min_y);
+            let p1 = v.to_screen(inter.max_x, inter.max_y);
+            let r = egui::Rect::from_min_max(egui::pos2(p0[0], p0[1]), egui::pos2(p1[0], p1[1]));
+            painter.image(
+                tex.id(),
+                r,
+                egui::Rect::from_min_max(egui::pos2(uv[0], uv[1]), egui::pos2(uv[2], uv[3])),
+                egui::Color32::WHITE,
+            );
+        }
+    }
 
     // 只用 `Default` 加需要变的那一项：这里原本把海色、标签色、unit_scale 又抄了一遍，
     // 默认值一改，地图视图就会和出图悄悄不一致。
@@ -66,7 +108,8 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             egui::Pos2::ZERO,
             1.0,
             (rect.width(), rect.height()),
-        );
+        )
+        .with_basemap(state.basemap_tex.as_ref());
         let picked: Vec<(atlas_core::LayerId, usize)> = state
             .selection
             .iter()

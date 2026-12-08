@@ -68,8 +68,21 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     );
 
     {
+        // 底图纹理按需建一次：每帧重建 1600×1100 的纹理太贵。
+        // 必须在 `current_page()` 借出 state 之前做完 —— 否则借用冲突。
+        if state.basemap_image.is_some() && state.basemap_tex.is_none() {
+            let img = state
+                .basemap_image
+                .as_ref()
+                .map(|b| egui::ColorImage::from_rgb([b.width as usize, b.height as usize], &b.rgb));
+            if let Some(img) = img {
+                state.basemap_tex = Some(ui.ctx().load_texture("basemap", img, Default::default()));
+            }
+        }
+
         let entry = state.current_page();
         let coverage = state.coverage_dataset();
+
         let input = ComposeInput {
             page: &state.project.page,
             project: &state.project,
@@ -81,8 +94,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             guides: true,
             page_entry: entry,
             coverage,
+            basemap: state.basemap_image.as_ref(),
         };
-        let mut canvas = EguiCanvas::new(&painter, geom.origin, geom.px_per_mm, (geom.w, geom.h));
+        let mut canvas = EguiCanvas::new(&painter, geom.origin, geom.px_per_mm, (geom.w, geom.h))
+            .with_basemap(state.basemap_tex.as_ref());
         compose(&input, &mut canvas);
     }
 

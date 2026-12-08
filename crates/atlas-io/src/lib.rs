@@ -6,6 +6,7 @@
 use std::sync::OnceLock;
 
 pub mod builtin_layers;
+pub mod raster;
 pub mod vector;
 
 pub use vector::{IoError, read_shapefile};

@@ -127,6 +127,17 @@ impl BBox {
 
     /// 四边各外扩 `pct`（相对于宽高）。
     #[must_use]
+    /// 两个范围的交。空交集返回 `EMPTY`（`is_valid()` 为假）。
+    pub fn intersect(&self, other: &Self) -> Self {
+        let b = Self::new(
+            self.min_x.max(other.min_x),
+            self.min_y.max(other.min_y),
+            self.max_x.min(other.max_x),
+            self.max_y.min(other.max_y),
+        );
+        if b.is_valid() { b } else { Self::EMPTY }
+    }
+
     pub fn padded(&self, pct: f64) -> Self {
         if !self.is_valid() {
             return *self;
@@ -632,6 +643,20 @@ pub struct Element {
 }
 
 // ------------------------------------------------------------------ 工程
+
+/// 影像底图：一张已配准的 RGB 影像 + 它的经纬度范围。
+///
+/// 底图不进图层树：它没有符号化、不参与图例，只是垫在最下面的背景。
+#[derive(Clone, Debug)]
+pub struct Basemap {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// 影像覆盖的经纬度范围。
+    pub extent: BBox,
+    /// RGB8，行优先，长度 = width × height × 3。
+    pub rgb: Vec<u8>,
+}
 
 #[derive(Clone, Debug)]
 pub struct Project {

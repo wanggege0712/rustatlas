@@ -13,6 +13,8 @@ pub struct EguiCanvas<'a> {
     origin: Pos2,
     px_per_mm: f32,
     size: (f32, f32),
+    /// 影像底图的纹理。由调用方在绘制前准备好（每帧重建太贵）。
+    basemap_tex: Option<&'a egui::TextureHandle>,
 }
 
 impl<'a> EguiCanvas<'a> {
@@ -23,7 +25,14 @@ impl<'a> EguiCanvas<'a> {
             origin,
             px_per_mm,
             size: size_px,
+            basemap_tex: None,
         }
+    }
+
+    /// 挂上影像纹理；没有纹理时 `image()` 静默跳过。
+    pub fn with_basemap(mut self, tex: Option<&'a egui::TextureHandle>) -> Self {
+        self.basemap_tex = tex;
+        self
     }
 
     fn painter(&self) -> &Painter {
@@ -40,6 +49,20 @@ fn c32(c: Rgba) -> Color32 {
 }
 
 impl Canvas for EguiCanvas<'_> {
+    /// 屏幕端的影像是预上传好的纹理：`raster` 参数不用，靠 `basemap_tex` 落笔。
+    /// 两个后端的语义一致（同一块 uv、同一个目标矩形），只是取像素的路径不同。
+    fn image(&mut self, _rgb: &[u8], _w: u32, _h: u32, uv: [f32; 4], dst: RectPx) {
+        let Some(tex) = self.basemap_tex else {
+            return;
+        };
+        let r = egui::Rect::from_min_size(
+            self.pos([dst.x, dst.y]),
+            egui::vec2(dst.w.max(0.0), dst.h.max(0.0)),
+        );
+        let uvr = egui::Rect::from_min_max(egui::pos2(uv[0], uv[1]), egui::pos2(uv[2], uv[3]));
+        self.painter().image(tex.id(), r, uvr, egui::Color32::WHITE);
+    }
+
     fn px_per_mm(&self) -> f32 {
         self.px_per_mm
     }

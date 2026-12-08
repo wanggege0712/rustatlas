@@ -34,9 +34,22 @@ impl RustAtlas {
                 continue;
             }
             let p = PathBuf::from(&arg);
-            if p.is_file()
-                && let Err(e) = state.load_vector(&p)
-            {
+            if !p.is_file() {
+                continue;
+            }
+            let is_raster = p
+                .extension()
+                .map(|e| {
+                    let e = e.to_string_lossy().to_ascii_lowercase();
+                    e == "tif" || e == "tiff"
+                })
+                .unwrap_or(false);
+            let r: Result<(), String> = if is_raster {
+                state.load_basemap(&p)
+            } else {
+                state.load_vector(&p).map(|_| ()).map_err(|e| e.to_string())
+            };
+            if let Err(e) = r {
                 state.push_log(format!("加载失败：{e}"));
             }
         }
@@ -82,11 +95,52 @@ impl RustAtlas {
             if state.project.elements.is_empty() {
                 crate::panes::open_layout(&mut state);
             }
+            // 有底图时把地图框钉在影像范围上：底图本来就只盖住作业区，
+            // 让"全部图层"去撑视角会把影像压成中间一条。
+            let bm_extent = state.basemap_image.as_ref().map(|b| b.extent);
+            // 地图框按影像的长宽比调整：框接近方形、影像却接近 2:1，
+            // 等比铺开就只能占中间一条，上下留白。
+            if let Some(b) = state.basemap_image.as_ref() {
+                let [x0, y0] = atlas_render::project(b.extent.min_x, b.extent.max_y);
+                let [x1, y1] = atlas_render::project(b.extent.max_x, b.extent.min_y);
+                let aspect = (x1 - x0).abs() / (y1 - y0).abs().max(1e-9);
+                let mut map_bottom = 32.0 + 172.0;
+                if let Some(el) = state.project.elements.first_mut() {
+                    let w = el.rect.w;
+                    el.rect.h = (w / aspect).clamp(70.0, 210.0);
+                    map_bottom = 32.0 + el.rect.h;
+                }
+                // 地图框变矮后，下面的图例/比例尺要跟着上移，否则中间空一大片。
+                let legend_y = map_bottom + 6.0;
+                for el in state.project.elements.iter_mut().skip(1) {
+                    match &el.kind {
+                        atlas_core::ElementKind::Legend(_) => el.rect.y = legend_y,
+                        atlas_core::ElementKind::ScaleBar => el.rect.y = legend_y + 60.0,
+                        _ => {}
+                    }
+                }
+            }
             if let Some(el) = state.project.elements.first_mut()
                 && let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
             {
                 mf.focus = None;
-                mf.fit = atlas_core::MapFit::WholeCoverage { margin_pct: 0.06 };
+                mf.fit = match bm_extent {
+                    // `FixedExtent` 收的是 Mercator 归一化坐标，不是经纬度 ——
+                    // 直接把经纬度塞进去，视野会跑到 102..107 这种量级上，画面全空。
+                    Some(b) => {
+                        let [x0, y0] = atlas_render::project(b.min_x, b.max_y);
+                        let [x1, y1] = atlas_render::project(b.max_x, b.min_y);
+                        atlas_core::MapFit::FixedExtent {
+                            bbox: atlas_core::BBox::new(
+                                x0.min(x1),
+                                y0.min(y1),
+                                x0.max(x1),
+                                y0.max(y1),
+                            ),
+                        }
+                    }
+                    None => atlas_core::MapFit::WholeCoverage { margin_pct: 0.06 },
+                };
             }
             state.project.series.enabled = false;
             state.page_index = atlas_core::PageIndex::default();
@@ -122,6 +176,7 @@ impl RustAtlas {
                 Path::new(&out),
                 &state.page_index,
                 coverage,
+                state.basemap_image.as_ref(),
                 |_, _| {},
             ) {
                 Ok(r) => eprintln!("导出 PDF {} · {} 页 · {} ms", r.path, r.pages, r.millis),
@@ -141,6 +196,7 @@ impl RustAtlas {
                 page_count: state.page_total().max(1),
                 page_entry: state.current_page(),
                 coverage: state.coverage_dataset(),
+                basemap: state.basemap_image.as_ref(),
             };
             match atlas_render::export::export_png(
                 &state.project,
@@ -226,6 +282,7 @@ impl RustAtlas {
             page_count: self.state.page_total().max(1),
             page_entry: self.state.current_page(),
             coverage: self.state.coverage_dataset(),
+            basemap: self.state.basemap_image.as_ref(),
         };
         match atlas_render::export::export_png(
             &self.state.project,
@@ -259,6 +316,7 @@ impl RustAtlas {
         let datasets = self.state.datasets.clone();
         let pages = self.state.page_index.clone();
         let coverage = self.state.coverage_dataset().cloned();
+        let basemap = self.state.basemap_image.clone();
         let dpi = f32::from(self.state.project.page.dpi);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -270,6 +328,7 @@ impl RustAtlas {
                 &path,
                 &pages,
                 coverage.as_ref(),
+                basemap.as_ref(),
                 |i, n| {
                     let _ = tx.send(crate::state::ExportMsg::Progress(i, n));
                 },

@@ -371,6 +371,63 @@ impl Canvas for SkiaCanvas<'_> {
         self.text.measure(text, size_px)
     }
 
+    /// 逐像素双线性采样填到目标矩形。
+    ///
+    /// tiny-skia 的 `draw_pixmap` 不支持缩放，底图又必须缩放到地图框，
+    /// 所以自己采样。影像是不透明的，直接写像素即可（不做 alpha 混合）。
+    fn image(&mut self, rgb: &[u8], w: u32, h: u32, uv: [f32; 4], dst: RectPx) {
+        if w == 0 || h == 0 || rgb.len() < (w as usize * h as usize * 3) {
+            return;
+        }
+        let (pw, ph) = (self.pixmap.width(), self.pixmap.height());
+        let x0 = dst.x.max(0.0).floor() as i32;
+        let y0 = dst.y.max(0.0).floor() as i32;
+        let x1 = ((dst.x + dst.w).ceil() as i32).min(pw as i32);
+        let y1 = ((dst.y + dst.h).ceil() as i32).min(ph as i32);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let dst_w = dst.w.max(1.0);
+        let dst_h = dst.h.max(1.0);
+        let (sw, sh) = (w as f32, h as f32);
+
+        for py in y0..y1 {
+            let ty = (py as f32 - dst.y + 0.5) / dst_h;
+            let v = uv[1] + (uv[3] - uv[1]) * ty;
+            let sy = (v * sh - 0.5).clamp(0.0, sh - 1.0);
+            let y_a = sy.floor();
+            let y_b = (y_a + 1.0).min(sh - 1.0);
+            let fy = sy - y_a;
+            for px in x0..x1 {
+                let tx = (px as f32 - dst.x + 0.5) / dst_w;
+                let u = uv[0] + (uv[2] - uv[0]) * tx;
+                let sx = (u * sw - 0.5).clamp(0.0, sw - 1.0);
+                let x_a = sx.floor();
+                let x_b = (x_a + 1.0).min(sw - 1.0);
+                let fx = sx - x_a;
+
+                let at = |ix: f32, iy: f32| -> usize {
+                    ((iy as usize) * (w as usize) + ix as usize) * 3
+                };
+                let (i00, i10) = (at(x_a, y_a), at(x_b, y_a));
+                let (i01, i11) = (at(x_a, y_b), at(x_b, y_b));
+                let mut out = [0u8; 3];
+                for c in 0..3 {
+                    let top = f32::from(rgb[i00 + c]) * (1.0 - fx) + f32::from(rgb[i10 + c]) * fx;
+                    let bot = f32::from(rgb[i01 + c]) * (1.0 - fx) + f32::from(rgb[i11 + c]) * fx;
+                    out[c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+                }
+                let idx = (py as usize) * (pw as usize) + px as usize;
+                if let Some(slot) = self.pixmap.pixels_mut().get_mut(idx) {
+                    *slot = tiny_skia::PremultipliedColorU8::from_rgba(out[0], out[1], out[2], 255)
+                        .unwrap_or_else(|| {
+                            tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 0, 255).unwrap()
+                        });
+                }
+            }
+        }
+    }
+
     fn push_clip(&mut self, r: RectPx) {
         // 与栈顶求交：嵌套裁剪（地图框里再裁子区域）才不会把范围放大。
         let merged = match self.clips.last() {

@@ -31,6 +31,7 @@ pub struct ExportPage<'a> {
     pub page_count: u32,
     pub page_entry: Option<&'a PageEntry>,
     pub coverage: Option<&'a Arc<VectorLayer>>,
+    pub basemap: Option<&'a atlas_core::Basemap>,
 }
 
 /// 页面在给定 dpi 下的像素尺寸。PNG 与 PDF 必须共用这一份算法 ——
@@ -82,6 +83,7 @@ pub fn export_png(
         guides: false,
         page_entry: page.page_entry,
         coverage: page.coverage,
+        basemap: page.basemap,
     };
     compose(&input, &mut canvas);
     canvas.save_png(path)?;
@@ -98,6 +100,9 @@ pub fn export_png(
 ///
 /// 页序就是 `PageIndex` 的顺序（页面查询与排序已在建索引时做完）；索引为空时
 /// 出一张单页，方便"还没配系列"的版面也能交付。
+// 参数多是因为它要拿到一页所需的全部上下文：工程、数据、页序、底图、进度回调。
+// 打成一个结构体只是把复杂度挪个地方，调用方反而要写更多样板。
+#[allow(clippy::too_many_arguments)]
 pub fn export_pdf(
     project: &Project,
     datasets: &HashMap<LayerId, Arc<VectorLayer>>,
@@ -105,6 +110,7 @@ pub fn export_pdf(
     path: &Path,
     pages: &PageIndex,
     coverage: Option<&Arc<VectorLayer>>,
+    basemap: Option<&atlas_core::Basemap>,
     mut on_page: impl FnMut(usize, usize),
 ) -> Result<PdfReport, String> {
     let started = std::time::Instant::now();
@@ -140,6 +146,7 @@ pub fn export_pdf(
             guides: false,
             page_entry: *entry,
             coverage,
+            basemap,
         };
         canvas.clear(Rgba::WHITE);
         compose(&input, &mut canvas);

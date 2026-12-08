@@ -136,6 +136,12 @@ pub trait Canvas {
     /// 返回 (宽, 高)。
     fn measure(&self, text: &str, size_px: f32) -> (f32, f32);
 
+    /// 画一张 RGB 影像。
+    ///
+    /// `uv` 是源图内的归一化取用范围（`[u0, v0, u1, v1]`），`dst` 是落笔矩形。
+    /// 地图框常常只覆盖影像的一部分，靠 uv 裁剪，不必先切图。
+    fn image(&mut self, rgb: &[u8], w: u32, h: u32, uv: [f32; 4], dst: RectPx);
+
     fn push_clip(&mut self, r: RectPx);
     fn pop_clip(&mut self);
 }

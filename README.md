@@ -18,7 +18,7 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 
 8 页整本：[docs/atlas-sample.pdf](docs/atlas-sample.pdf)
 
-## 当前状态：M10（范围虚线 / 字段标注）
+## 当前状态：M11（GeoTIFF 影像底图）
 
 界面骨架 + 真实的矢量数据链路已经打通：读 `.shp`、按 `.prj` 解算投影、
 分级/分类设色、自动缩放到图层范围。
@@ -69,6 +69,7 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 | M8 | ✅ 导出逐页进度 |
 | M9 | ✅ 点选要素出页；右栏工具面板接上真实命令 |
 | M10 | ✅ 范围线虚线、点标注拼字段 + 白描边 |
+| M11 | ✅ GeoTIFF 影像底图（经纬度配准） |
 | M3 | 动态图例（按页过滤 + 两遍测量）、表达式引擎（`[% %]`、@page_number、字段）|
 | M4 | 地图系列：布局向导、覆盖层、页面查询、排序、页面导航 |
 | M5 | 刷新地图册与差异报告 |
@@ -87,6 +88,8 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 ```bash
 cargo run --release
 cargo run --release -- "samples/ArcGIS_Resource/ArcGIS Pro批量出图示例数据/面.shp"
+# 矢量 + 影像底图一起加载（.tif 自动认作底图）
+cargo run --release -- 面.shp 线.shp 点.shp samples/demo_imagery.tif
 ```
 
 首次编译约 2–4 分钟（wgpu + egui 依赖较多）。地图绘制在 debug 下明显变慢——
