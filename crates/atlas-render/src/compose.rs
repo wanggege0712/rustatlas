@@ -227,6 +227,38 @@ fn draw_page_border(c: &mut dyn Canvas, w_mm: f32, h_mm: f32, style: atlas_core:
     }
 }
 
+/// 把一段文字压进给定的宽度。
+///
+/// 图例是分列的，列宽固定而类别名长度不定 —— `0 – 1000` 这种区间标签在窄图例里
+/// 会直接压到下一列上。先缩字号（不低于 0.8 倍，再小就看不清了），
+/// 还放不下就从尾部截断并加省略号。
+fn fit_text(c: &dyn Canvas, text: &str, size: f32, max_w: f32) -> (String, f32) {
+    if max_w <= 0.0 {
+        return (String::new(), size);
+    }
+    let (w, _) = c.measure(text, size);
+    if w <= max_w {
+        return (text.to_string(), size);
+    }
+    let scaled = (size * max_w / w).max(size * 0.8);
+    let (w2, _) = c.measure(text, scaled);
+    if w2 <= max_w {
+        return (text.to_string(), scaled);
+    }
+    let ell_w = c.measure("…", scaled).0;
+    let mut out = String::new();
+    for ch in text.chars() {
+        let mut probe = out.clone();
+        probe.push(ch);
+        if c.measure(&probe, scaled).0 + ell_w > max_w {
+            break;
+        }
+        out = probe;
+    }
+    out.push('…');
+    (out, scaled)
+}
+
 /// 页面外框的锯齿，整圈一次画完。
 ///
 /// 早先四条边各画各的，每条边都从自己的角点重新数齿，角上就会撞出两个半齿，
@@ -608,11 +640,14 @@ fn draw_legend(
                     x += swatch[0] + 2.0 * k;
                 } else {
                     // 图层名行：靠缩进与色块区分层次
-                    c.text(text, [x, y], size, *color, Anchor::Start);
+                    let (t, ts) = fit_text(c, text, size, col_x + col_w - x - gap * 0.5);
+                    c.text(&t, [x, y], ts, *color, Anchor::Start);
                     y += h;
                     continue;
                 }
-                c.text(text, [x, y], size, *color, Anchor::Start);
+                // 符号行：类别名或分箱区间，长度不定，同样要收进列宽
+                let (t, ts) = fit_text(c, text, size, col_x + col_w - x - gap * 0.5);
+                c.text(&t, [x, y], ts, *color, Anchor::Start);
                 y += h;
             }
         }
