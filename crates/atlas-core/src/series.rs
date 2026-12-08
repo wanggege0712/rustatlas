@@ -30,7 +30,9 @@ pub fn build_index(ds: &VectorLayer, series: &MapSeries) -> PageIndex {
                 }
             }
             PageQuery::ValueList(values) => {
-                if !values.iter().any(|v| v == &label) {
+                // 空列表按"全部"处理：勾选框一个都没选时给出 0 页，
+                // 用户会以为是软件坏了。
+                if !values.is_empty() && !values.iter().any(|v| v == &label) {
                     continue;
                 }
             }

@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use atlas_core::vector::VectorLayer;
+use atlas_core::vector::{Geom, VectorLayer};
 use atlas_core::{
     Element, ElementKind, LegendElement, MapFit, MapFrame, Orientation, PageEntry, PageSetup,
     Project, Rgba, TextAlign, TextElement, TextSpan,
@@ -55,8 +55,6 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
     elements.sort_by_key(|e| e.z);
 
     let mut stats = ComposeStats::default();
-    // 动态图例的数据源：先画过的地图框收集到的类别。
-    let mut used: HashMap<atlas_core::LayerId, HashSet<String>> = HashMap::new();
 
     // 图例与比例尺跟随页面主地图框的图层，否则它们会按"所有图层"算，
     // 和地图框里画的东西对不上。
@@ -69,19 +67,17 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
         _ => None,
     });
     let page_focus = main_frame.and_then(|(f, _, _)| f);
+    // 动态图例的判据：主地图框的 Mercator 范围。图例只列这个范围里出现的类别。
+    let main_extent = main_frame.map(|(_, e, _)| e);
 
     for el in elements {
         let r = RectPx::from_mm(el.rect.x, el.rect.y, el.rect.w, el.rect.h, c.px_per_mm());
         match &el.kind {
             ElementKind::MapFrame(mf) => {
-                let d = draw_map_frame(c, input, mf, r);
-                stats.features += d.features;
-                for (k, v) in d.used {
-                    used.entry(k).or_default().extend(v);
-                }
+                stats.features += draw_map_frame(c, input, mf, r).features;
             }
             ElementKind::Text(t) => draw_text(c, input, t, r),
-            ElementKind::Legend(l) => draw_legend(c, input, l, r, page_focus, &used),
+            ElementKind::Legend(l) => draw_legend(c, input, l, r, page_focus, main_extent),
             ElementKind::ScaleBar => {
                 let info = main_frame.map(|(_, e, w)| (e, w));
                 draw_scale_bar(c, input, r, info);
@@ -151,7 +147,43 @@ fn draw_map_frame(
     if mf.border {
         c.stroke_rect(r, BORDER, (0.4 * unit_scale).max(0.4));
     }
+
+    // 标出当前页的要素。8 页版面一模一样，光看色块分不清这页讲的是哪一块；
+    // 描一圈深蓝，邻居仍是原色，主次一眼就分开了。
+    if let (Some(entry), Some(cov)) = (input.page_entry, input.coverage)
+        && let Some(f) = cov.features.get(entry.feature)
+    {
+        c.push_clip(r);
+        highlight_geom(c, &view, &f.geom, unit_scale);
+        c.pop_clip();
+    }
     drawn
+}
+
+/// 当前页要素的轮廓。只描边、不填充，颜色取与分类色板明显区分的一档。
+fn highlight_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, unit: f32) {
+    const HL: Rgba = Rgba::rgb(0x2A, 0x5F, 0x8F);
+    let paths: Vec<Vec<[f32; 2]>> = match geom {
+        Geom::Polygon(rings) => rings
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .map(|p| view.lonlat_to_screen(p[0], p[1]))
+                    .collect()
+            })
+            .collect(),
+        Geom::Line(pts) => vec![
+            pts.iter()
+                .map(|p| view.lonlat_to_screen(p[0], p[1]))
+                .collect(),
+        ],
+        Geom::Point(p) => vec![vec![view.lonlat_to_screen(p[0], p[1])]],
+    };
+    for pts in paths {
+        if pts.len() >= 2 {
+            c.stroke_line(&pts, HL, 2.0 * unit);
+        }
+    }
 }
 
 /// 地图框的范围。M2 还没有页面索引，`FeatureExtent` 先退回整个覆盖层范围。
@@ -251,13 +283,36 @@ fn eval_expr(expr: &str, input: &ComposeInput) -> String {
 
 // ------------------------------------------------------------------ 图例
 
+/// 落在给定 Mercator 范围内的要素用到了哪些图例 key。
+///
+/// 用 bbox 相交而不是精确裁剪：图例判断"这个类在不在图上"，
+/// 边缘擦过就该算在内，精确相交反而会把压边的类漏掉。
+fn classes_in_extent(
+    ds: &VectorLayer,
+    layer: &atlas_core::Layer,
+    extent: &atlas_core::BBox,
+) -> HashSet<String> {
+    let mut set = HashSet::new();
+    for f in &ds.features {
+        let [x0, y0] = project(f.bbox.min_x, f.bbox.max_y);
+        let [x1, y1] = project(f.bbox.max_x, f.bbox.min_y);
+        let (lx, hx) = (x0.min(x1), x0.max(x1));
+        let (ly, hy) = (y0.min(y1), y0.max(y1));
+        if hx < extent.min_x || lx > extent.max_x || hy < extent.min_y || ly > extent.max_y {
+            continue;
+        }
+        set.insert(layer.symbology.key_for(ds, f));
+    }
+    set
+}
+
 fn draw_legend(
     c: &mut dyn Canvas,
     input: &ComposeInput,
     l: &LegendElement,
     r: RectPx,
     focus: Option<atlas_core::LayerId>,
-    _used: &HashMap<atlas_core::LayerId, HashSet<String>>,
+    extent: Option<atlas_core::BBox>,
 ) {
     let k = c.px_per_mm();
     let size = pt_to_px(l.font_size_pt, k);
@@ -279,9 +334,24 @@ fn draw_legend(
         let is_point = layer.kind == atlas_core::GeometryKind::Point;
         let is_line = layer.kind == atlas_core::GeometryKind::Line;
         rows.push((layer.name.clone(), None, TEXT));
-        // 注意：这里**没有**按 used 过滤。动态图例（只列本页出现的类别）在 M3 做，
-        // 需要先解决两遍测量；现在强行过滤会出现"图上 6 种颜色、图例 1 条"。
-        for it in layer.legend_items() {
+        // 只列本页地图框里真出现的类别；数据集缺失或范围未知时退回全量。
+        let items = layer.legend_items();
+        let visible: Option<Vec<_>> = extent.and_then(|ext| {
+            input.datasets.get(&layer.id).map(|ds| {
+                let seen = classes_in_extent(ds, layer, &ext);
+                items
+                    .iter()
+                    .filter(|it| seen.contains(&it.key))
+                    .cloned()
+                    .collect()
+            })
+        });
+        // 过滤后一条不剩时退回全量：宁可多列，也不给一个空图例。
+        let items = match visible {
+            Some(v) if !v.is_empty() => v,
+            _ => items,
+        };
+        for it in &items {
             if rows.len() >= MAX_ROWS {
                 omitted += 1;
                 continue;

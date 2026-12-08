@@ -3,7 +3,7 @@
 //! 地图视图和版式地图框都走这一个函数。差别只有 view 的 extent 和
 //! `unit_scale`（屏幕 1.0，300 dpi 约 3.1），所以导出不会比预览多出或少掉符号。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use atlas_core::vector::{Feature, Geom, VectorLayer};
@@ -34,13 +34,13 @@ impl Default for MapOptions {
     }
 }
 
-/// 一次绘制的统计：落笔要素数，以及每个图层实际用到的图例 key。
+/// 一次绘制的统计。
 ///
-/// `used` 是动态图例的依据 —— 图例只列图上真有的类别，而不是分类规则的全表。
+/// 动态图例不靠这里收集：`compose` 用地图框 extent 与要素 bbox 求交，
+/// 比"画的时候顺手记一笔"更直接，也不受绘制顺序影响。
 #[derive(Default)]
 pub struct Drawn {
     pub features: usize,
-    pub used: HashMap<LayerId, HashSet<String>>,
 }
 
 /// 画所有可见图层。
@@ -68,11 +68,6 @@ pub fn draw(
             let st = resolve_style(layer, ds, f, opts.unit_scale);
             draw_geom(c, view, &f.geom, st, opts.unit_scale);
             drawn.features += 1;
-            drawn
-                .used
-                .entry(layer.id)
-                .or_default()
-                .insert(layer.symbology.key_for(ds, f));
         }
         if opts.labels && layer.kind == GeometryKind::Point {
             label_points(c, view, ds, opts);

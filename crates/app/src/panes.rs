@@ -909,6 +909,16 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
     ]
 }
 
+fn query_text(q: &atlas_core::PageQuery) -> String {
+    match q {
+        atlas_core::PageQuery::All => "全部要素".to_string(),
+        atlas_core::PageQuery::Selection(s) => format!("仅选中（{}）", s.len()),
+        atlas_core::PageQuery::ValueList(v) if v.is_empty() => "全部要素".to_string(),
+        atlas_core::PageQuery::ValueList(v) => format!("按值（{}）", v.len()),
+        atlas_core::PageQuery::Expression(_) => "表达式（未支持）".to_string(),
+    }
+}
+
 fn series_panel(ui: &mut Ui, state: &mut AppState) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("地图系列").size(10.5).color(TEXT_WEAK));
@@ -958,6 +968,82 @@ fn series_panel(ui: &mut Ui, state: &mut AppState) {
                 }
             });
     });
+
+    // 页面查询：决定哪些要素出页。
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("查询").size(10.0).color(TEXT_FAINT));
+        let cur = query_text(&state.project.series.query);
+        egui::ComboBox::from_id_salt("series_query")
+            .selected_text(RichText::new(cur).size(10.0))
+            .width(120.0)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(
+                        matches!(state.project.series.query, atlas_core::PageQuery::All),
+                        "全部要素",
+                    )
+                    .clicked()
+                {
+                    state.project.series.query = atlas_core::PageQuery::All;
+                    rebuild = true;
+                }
+                if ui
+                    .selectable_label(
+                        matches!(
+                            state.project.series.query,
+                            atlas_core::PageQuery::ValueList(_)
+                        ),
+                        "按值列表",
+                    )
+                    .clicked()
+                {
+                    state.project.series.query = atlas_core::PageQuery::ValueList(Vec::new());
+                    rebuild = true;
+                }
+            });
+    });
+
+    // 按值列表：把名称字段的全部取值摆成勾选框，勾中的才出页。
+    if let atlas_core::PageQuery::ValueList(vals) = state.project.series.query.clone() {
+        let values = fields
+            .iter()
+            .find(|f| f.name == state.project.series.name_field)
+            .map(|_| {
+                state
+                    .project
+                    .series
+                    .coverage
+                    .and_then(|id| state.datasets.get(&id))
+                    .map(|d| d.unique_values(&state.project.series.name_field, 60))
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        if values.is_empty() {
+            ui.label(
+                RichText::new("名称字段没有可选值")
+                    .size(9.5)
+                    .color(TEXT_FAINT),
+            );
+        } else {
+            let mut picked = vals;
+            ui.horizontal_wrapped(|ui| {
+                for v in &values {
+                    let mut on = picked.contains(v);
+                    if ui.checkbox(&mut on, RichText::new(v).size(9.5)).changed() {
+                        if on {
+                            picked.push(v.clone());
+                        } else {
+                            picked.retain(|x| x != v);
+                        }
+                        rebuild = true;
+                    }
+                }
+            });
+            if rebuild {
+                state.project.series.query = atlas_core::PageQuery::ValueList(picked);
+            }
+        }
+    }
 
     ui.horizontal(|ui| {
         if ui.button(RichText::new("刷新页面").size(10.0)).clicked() {

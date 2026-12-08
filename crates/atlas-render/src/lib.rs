@@ -78,6 +78,13 @@ impl View {
         ]
     }
 
+    /// 经纬度 → 屏幕。`to_screen` 收的是**投影后**的世界坐标，
+    /// 直接喂经纬度会得到一个几千万像素的坐标（踩过一次）。
+    pub fn lonlat_to_screen(&self, lon: f64, lat: f64) -> [f32; 2] {
+        let [x, y] = project(lon, lat);
+        self.to_screen(x, y)
+    }
+
     pub fn to_world(&self, px: f32, py: f32) -> [f64; 2] {
         let sx = if self.screen.w > 0.0 {
             f64::from((px - self.screen.x) / self.screen.w)
