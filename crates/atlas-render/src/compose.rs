@@ -151,7 +151,7 @@ fn draw_map_frame(
         ..MapOptions::default()
     };
     let layers = focus_layers(input, mf.focus);
-    let drawn = mapview::draw(c, &view, &layers, input.datasets, &opts);
+    let drawn = mapview::draw(c, &view, &layers, input.datasets, &opts, &[]);
     c.pop_clip();
 
     if mf.border {

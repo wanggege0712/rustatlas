@@ -87,7 +87,50 @@ pub enum Geom {
     Polygon(Vec<Vec<[f64; 2]>>),
 }
 
+fn dist_to_segment(px: f64, py: f64, a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    if len2 <= f64::EPSILON {
+        return ((px - a[0]).powi(2) + (py - a[1]).powi(2)).sqrt();
+    }
+    let t = (((px - a[0]) * dx + (py - a[1]) * dy) / len2).clamp(0.0, 1.0);
+    let (cx, cy) = (a[0] + t * dx, a[1] + t * dy);
+    ((px - cx).powi(2) + (py - cy).powi(2)).sqrt()
+}
+
 impl Geom {
+    /// 点是否落在几何上（多边形用 even-odd，多环时洞会被算作外部）。
+    ///
+    /// 点与线用 `tol` 容差，单位是度。调用方按屏幕像素换算成度，
+    /// 否则放大后要点得很准才选得中。
+    pub fn contains_point(&self, x: f64, y: f64, tol: f64) -> bool {
+        match self {
+            Self::Point(p) => (p[0] - x).abs() <= tol && (p[1] - y).abs() <= tol,
+            Self::Line(pts) => pts
+                .windows(2)
+                .any(|w| dist_to_segment(x, y, w[0], w[1]) <= tol),
+            Self::Polygon(rings) => {
+                let mut inside = false;
+                for ring in rings {
+                    let n = ring.len();
+                    if n < 3 {
+                        continue;
+                    }
+                    let mut j = n - 1;
+                    for i in 0..n {
+                        let (xi, yi) = (ring[i][0], ring[i][1]);
+                        let (xj, yj) = (ring[j][0], ring[j][1]);
+                        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+                            inside = !inside;
+                        }
+                        j = i;
+                    }
+                }
+                inside
+            }
+        }
+    }
+
     pub fn kind(&self) -> GeometryKind {
         match self {
             Self::Point(_) => GeometryKind::Point,

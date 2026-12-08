@@ -127,6 +127,11 @@ pub struct AppState {
     pub page_cursor: u32,
     /// 后台导出任务：导出 8 页要十几秒，不能让界面卡住。
     pub export_job: Option<ExportJob>,
+    /// 面板里点了工具，等主循环统一派发（和 Ribbon 走同一条路）。
+    pub pending_command: Option<&'static str>,
+    /// 选中的要素：`图层 → 要素下标`。地图册的"仅选中要素出页"从这里取。
+    pub selection:
+        std::collections::BTreeMap<atlas_core::LayerId, std::collections::BTreeSet<usize>>,
     pub frame_times: VecDeque<f32>,
 }
 
@@ -172,6 +177,8 @@ impl AppState {
             page_index: atlas_core::PageIndex::default(),
             page_cursor: 1,
             export_job: None,
+            pending_command: None,
+            selection: std::collections::BTreeMap::new(),
             frame_times: VecDeque::with_capacity(64),
             project,
         }
@@ -358,6 +365,40 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
 }
 
 impl AppState {
+    /// 选中/取消一个要素。`additive` 为假时先清空（普通单击）。
+    pub fn select_feature(&mut self, layer: atlas_core::LayerId, index: usize, additive: bool) {
+        if !additive {
+            self.selection.clear();
+        }
+        let set = self.selection.entry(layer).or_default();
+        if additive && set.contains(&index) {
+            set.remove(&index);
+            if set.is_empty() {
+                self.selection.remove(&layer);
+            }
+        } else {
+            set.insert(index);
+        }
+        self.status.selected_features = self.selection_count();
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selection.clear();
+        self.status.selected_features = 0;
+    }
+
+    pub fn selection_count(&self) -> usize {
+        self.selection.values().map(|s| s.len()).sum()
+    }
+
+    /// 某图层的选中要素，按升序（页面会有固定顺序）。
+    pub fn selection_of(&self, layer: atlas_core::LayerId) -> Vec<usize> {
+        self.selection
+            .get(&layer)
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
     /// 当前页（1-based 游标）。
     pub fn current_page(&self) -> Option<&atlas_core::PageEntry> {
         let i = self.page_cursor.saturating_sub(1) as usize;

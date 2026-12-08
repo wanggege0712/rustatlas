@@ -67,12 +67,18 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             1.0,
             (rect.width(), rect.height()),
         );
+        let picked: Vec<(atlas_core::LayerId, usize)> = state
+            .selection
+            .iter()
+            .flat_map(|(lid, set)| set.iter().map(move |i| (*lid, *i)))
+            .collect();
         mapview::draw(
             &mut canvas,
             &view,
             &state.project.layers,
             &state.datasets,
             &opts,
+            &picked,
         );
     }
 
@@ -133,9 +139,65 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
         state.status.zoom_level = -(v.meters_per_pixel(lat).max(1e-9) / 156_543.0).log2();
     }
 
+    // 单击选要素（Shift 追加），空白处单击清空。
+    if resp.clicked()
+        && let Some(pos) = resp.interact_pointer_pos()
+        && rect.contains(pos)
+    {
+        let v = View {
+            extent: state.doc().extent,
+            screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
+        };
+        let [wx, wy] = v.to_world(pos.x, pos.y);
+        let [lon, lat] = unproject(wx, wy);
+        // 容差按屏幕像素折算：放大后点到边线附近也算选中。
+        let tol = (v.meters_per_pixel(lat) * 6.0 / 111_320.0).max(1e-6);
+        let additive = ui.input(|i| i.modifiers.shift);
+        match pick(state, lon, lat, tol) {
+            Some((layer, index)) => {
+                state.select_feature(layer, index, additive);
+                state.push_log(format!("选中要素：图层 {layer} 第 {} 个", index + 1));
+            }
+            None => {
+                if !additive {
+                    state.clear_selection();
+                }
+            }
+        }
+    }
+
     if resp.double_clicked() {
         state.doc_mut().extent = crate::state::world_extent();
     }
+}
+
+/// 从上层图层往下找第一个被点中的要素。
+///
+/// 图层按绘制顺序反着找（后画的在上），要素也同样反着找，
+/// 否则叠在一起时选中的永远是最底下那个。
+fn pick(state: &AppState, lon: f64, lat: f64, tol: f64) -> Option<(atlas_core::LayerId, usize)> {
+    for layer in state.project.layers.iter().rev() {
+        if !layer.visible {
+            continue;
+        }
+        let Some(ds) = state.datasets.get(&layer.id) else {
+            continue;
+        };
+        for i in (0..ds.features.len()).rev() {
+            let f = &ds.features[i];
+            if lon < f.bbox.min_x - tol
+                || lon > f.bbox.max_x + tol
+                || lat < f.bbox.min_y - tol
+                || lat > f.bbox.max_y + tol
+            {
+                continue;
+            }
+            if f.geom.contains_point(lon, lat, tol) {
+                return Some((layer.id, i));
+            }
+        }
+    }
+    None
 }
 
 fn draw_overview_furniture(painter: &Painter, state: &AppState, view: View, rect: Rect) {

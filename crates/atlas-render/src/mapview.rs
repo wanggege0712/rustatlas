@@ -54,6 +54,8 @@ pub fn draw(
     layers: &[Layer],
     datasets: &HashMap<LayerId, Arc<VectorLayer>>,
     opts: &MapOptions,
+    // 选中的要素，画在所有图层之上（点选后要能一眼看见选中了谁）。
+    selection: &[(LayerId, usize)],
 ) -> Drawn {
     let mut drawn = Drawn::default();
 
@@ -82,6 +84,28 @@ pub fn draw(
         }
         if opts.labels && layer.kind == GeometryKind::Point {
             label_points(c, view, ds, opts);
+        }
+    }
+
+    // 选中框画在最上层：被别的图层盖住的话，点选就没有反馈了。
+    const SELECT: Rgba = Rgba::rgb(0xE0, 0x7B, 0x1F);
+    for (lid, fi) in selection {
+        let Some(ds) = datasets.get(lid) else {
+            continue;
+        };
+        let Some(f) = ds.features.get(*fi) else {
+            continue;
+        };
+        match to_screen_geom(view, &f.geom) {
+            ScreenGeom::Polygons(rings) => c.stroke_poly(&rings, SELECT, 1.8 * opts.unit_scale),
+            ScreenGeom::Line(pts) => {
+                if pts.len() >= 2 {
+                    c.stroke_line(&pts, SELECT, 1.8 * opts.unit_scale);
+                }
+            }
+            ScreenGeom::Point(p) => {
+                c.stroke_circle(p, 5.0 * opts.unit_scale, SELECT, 1.6 * opts.unit_scale)
+            }
         }
     }
     drawn

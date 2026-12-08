@@ -42,6 +42,36 @@ impl RustAtlas {
             crate::panes::open_layout(&mut state);
         }
 
+        // 启动即派发一条命令（无头验证面板按钮用）：RUSTATLAS_CMD=atlas.query
+        if let Ok(cmd) = std::env::var("RUSTATLAS_CMD") {
+            state.pending_command = Some(match cmd.as_str() {
+                "atlas.query" => "atlas.query",
+                "atlas.series" => "atlas.series",
+                "atlas.refresh" => "atlas.refresh",
+                "atlas.wizard" => "atlas.wizard",
+                _ => "atlas.wizard",
+            });
+        }
+
+        // 预置选择集（无头验证/截图用）：RUSTATLAS_SELECT=0,2,4
+        if let Ok(v) = std::env::var("RUSTATLAS_SELECT") {
+            // 不主动建布局：单独用时停在当前文档，正好看地图视图里的橙色选中框；
+            // 与 RUSTATLAS_LAYOUT 一起用时（它先跑）才走「仅选中出页」。
+            let target = state.project.series.coverage.or(state.selected_layer);
+            if let Some(lid) = target {
+                for part in v.split(',') {
+                    if let Ok(i) = part.trim().parse::<usize>() {
+                        state.select_feature(lid, i, true);
+                    }
+                }
+                state.project.series.query =
+                    atlas_core::PageQuery::Selection(state.selection_of(lid));
+                if state.project.series.enabled {
+                    state.rebuild_pages();
+                }
+            }
+        }
+
         // 页面查询（无头验证/截图用）：RUSTATLAS_QUERY="顺序 > 5"
         if let Ok(q) = std::env::var("RUSTATLAS_QUERY") {
             if state.project.elements.is_empty() {
@@ -519,6 +549,10 @@ impl eframe::App for RustAtlas {
             .show(ui, |ui| {
                 crate::panes::right(ui, &mut self.state);
             });
+
+        if let Some(cmd) = self.state.pending_command.take() {
+            self.dispatch(cmd);
+        }
 
         if self.state.export_request {
             self.state.export_request = false;

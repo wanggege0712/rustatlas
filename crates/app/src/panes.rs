@@ -662,10 +662,8 @@ pub fn right(ui: &mut Ui, state: &mut AppState) {
                 for tool in ATLAS_TOOLS {
                     let item = tool_item(tool, true);
                     if widgets::tool_row(ui, icons::BOOK, item.0, item.1, item.2) {
-                        state.push_log(format!("{}：M0 占位，{} 实现", tool.name, tool.milestone));
-                        if tool.id == "atlas.wizard" || tool.id == "layout.new" {
-                            open_layout(state);
-                        }
+                        // 和 Ribbon 同一套命令：功能早就做完了，不该再记一条"M0 占位"。
+                        state.pending_command = Some(tool.id);
                     }
                 }
             }
@@ -949,6 +947,20 @@ fn series_panel(ui: &mut Ui, state: &mut AppState) {
     );
 
     let mut rebuild = false;
+    // 「仅选中」跟着选择集走：否则它只是个快照，改选之后页数不动，看着像坏了。
+    if matches!(
+        state.project.series.query,
+        atlas_core::PageQuery::Selection(_)
+    ) {
+        let cur = state.selection_of(id);
+        if let atlas_core::PageQuery::Selection(prev) = &state.project.series.query
+            && *prev != cur
+        {
+            state.project.series.query = atlas_core::PageQuery::Selection(cur);
+            rebuild = true;
+        }
+    }
+
     ui.horizontal(|ui| {
         ui.label(RichText::new("名称").size(10.0).color(TEXT_FAINT));
         egui::ComboBox::from_id_salt("series_name_field")
@@ -1088,7 +1100,6 @@ fn series_panel(ui: &mut Ui, state: &mut AppState) {
                 .color(TEXT),
         );
     }
-    let _ = id;
 
     if rebuild {
         state.rebuild_pages();
