@@ -162,41 +162,53 @@ pub fn bin_color(breaks: &[f64], colors: &[Rgba], v: f64) -> Rgba {
     colors[i]
 }
 
-fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale: f32) {
+/// 几何投影到屏幕后的形态。
+///
+/// `lon/lat → Mercator → 像素` 这条链只在这里走一次。高亮、标注之类如果自己
+/// 再拼一遍 `project` + `to_screen`，很容易漏掉"to_screen 收的是投影后坐标"
+/// 这一步（描边就此画到几千万像素之外）。
+pub(crate) enum ScreenGeom {
+    Polygons(Rings),
+    Line(Vec<[f32; 2]>),
+    Point([f32; 2]),
+}
+
+pub(crate) fn to_screen_geom(view: &View, geom: &Geom) -> ScreenGeom {
     match geom {
-        Geom::Polygon(rings) => {
-            let screen: Rings = rings
+        Geom::Polygon(rings) => ScreenGeom::Polygons(
+            rings
                 .iter()
                 .map(|ring| {
                     ring.iter()
-                        .map(|p| {
-                            let [x, y] = project(p[0], p[1]);
-                            view.to_screen(x, y)
-                        })
+                        .map(|p| view.lonlat_to_screen(p[0], p[1]))
                         .collect()
                 })
-                .collect();
+                .collect(),
+        ),
+        Geom::Line(pts) => ScreenGeom::Line(
+            pts.iter()
+                .map(|p| view.lonlat_to_screen(p[0], p[1]))
+                .collect(),
+        ),
+        Geom::Point(p) => ScreenGeom::Point(view.lonlat_to_screen(p[0], p[1])),
+    }
+}
+
+fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale: f32) {
+    match to_screen_geom(view, geom) {
+        ScreenGeom::Polygons(screen) => {
             c.fill_poly(&screen, st.fill);
             if st.width > 0.0 {
                 c.stroke_poly(&screen, st.stroke, st.width);
             }
         }
-        Geom::Line(pts) => {
-            if pts.len() < 2 {
+        ScreenGeom::Line(screen) => {
+            if screen.len() < 2 {
                 return;
             }
-            let screen: Vec<[f32; 2]> = pts
-                .iter()
-                .map(|p| {
-                    let [x, y] = project(p[0], p[1]);
-                    view.to_screen(x, y)
-                })
-                .collect();
             c.stroke_line(&screen, st.stroke, st.width.max(0.5 * unit_scale));
         }
-        Geom::Point(p) => {
-            let [x, y] = project(p[0], p[1]);
-            let c2 = view.to_screen(x, y);
+        ScreenGeom::Point(c2) => {
             c.fill_circle(c2, st.radius, st.fill);
             c.stroke_circle(c2, st.radius, st.stroke, (0.8 * unit_scale).max(0.4));
         }

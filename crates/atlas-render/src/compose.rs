@@ -163,25 +163,20 @@ fn draw_map_frame(
 /// 当前页要素的轮廓。只描边、不填充，颜色取与分类色板明显区分的一档。
 fn highlight_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, unit: f32) {
     const HL: Rgba = Rgba::rgb(0x2A, 0x5F, 0x8F);
-    let paths: Vec<Vec<[f32; 2]>> = match geom {
-        Geom::Polygon(rings) => rings
-            .iter()
-            .map(|ring| {
-                ring.iter()
-                    .map(|p| view.lonlat_to_screen(p[0], p[1]))
-                    .collect()
-            })
-            .collect(),
-        Geom::Line(pts) => vec![
-            pts.iter()
-                .map(|p| view.lonlat_to_screen(p[0], p[1]))
-                .collect(),
-        ],
-        Geom::Point(p) => vec![vec![view.lonlat_to_screen(p[0], p[1])]],
-    };
-    for pts in paths {
-        if pts.len() >= 2 {
-            c.stroke_line(&pts, HL, 2.0 * unit);
+    // 复用 `mapview` 的投影：轮廓必须和地图上那块面落在同一位置。
+    match mapview::to_screen_geom(view, geom) {
+        mapview::ScreenGeom::Polygons(rings) => {
+            // 用 stroke_poly 而不是 stroke_line：它会把每个环闭合，
+            // 逐段描边会漏掉首尾那条边。
+            c.stroke_poly(&rings, HL, 2.0 * unit);
+        }
+        mapview::ScreenGeom::Line(pts) => {
+            if pts.len() >= 2 {
+                c.stroke_line(&pts, HL, 2.0 * unit);
+            }
+        }
+        mapview::ScreenGeom::Point(p) => {
+            c.stroke_circle(p, 3.0 * unit, HL, 1.6 * unit);
         }
     }
 }
