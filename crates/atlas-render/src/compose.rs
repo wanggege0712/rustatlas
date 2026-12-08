@@ -146,7 +146,10 @@ fn draw_map_frame(
         _ => None,
     };
     let opts = MapOptions {
-        labels: unit_scale < 3.5,
+        // 标注开就是开。这里原本是 `unit_scale < 3.5`（300 dpi 以上自动关），
+        // 但标注字号本来就跟着 unit_scale 缩放，600 dpi 下比例一模一样 ——
+        // 那条阈值只会让用户配好的标注在导出时无声消失。
+        labels: true,
         unit_scale,
         graticule: None,
         focus_feature,
