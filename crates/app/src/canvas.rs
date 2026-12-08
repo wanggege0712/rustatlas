@@ -297,7 +297,9 @@ fn fill_ring(painter: &Painter, view: View, ring: &[[f64; 2]], fill: Color32, st
     for p in &pts {
         mesh.colored_vertex(*p, fill);
     }
-    for t in tris.chunks_exact(3) {
+    // earcut 的输出长度一定是 3 的倍数；`as_chunks` 让这一点在类型上成立。
+    let (tris, _) = tris.as_chunks::<3>();
+    for t in tris {
         mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
     }
     painter.add(Shape::mesh(mesh));
