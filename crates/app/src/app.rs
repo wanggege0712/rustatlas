@@ -1,5 +1,7 @@
 //! eframe 外壳：把 Ribbon、三栏、文档区、状态栏装起来。
 
+use std::path::{Path, PathBuf};
+
 use atlas_ui::{BORDER, PANEL, RIBBON_BG};
 use egui::{Margin, Stroke};
 
@@ -8,6 +10,7 @@ use crate::state::{AppState, DocKind};
 pub struct RustAtlas {
     pub state: AppState,
     last_central: egui::Vec2,
+    frames: u64,
 }
 
 impl RustAtlas {
@@ -22,12 +25,52 @@ impl RustAtlas {
         } else {
             state.push_log("未找到中文字体，界面文字可能显示为空白方块");
         }
-        state.push_log("RustAtlas 0.1.0 启动（M0 外壳）");
-        let _ = &fonts;
+        state.push_log("RustAtlas 0.2.0 启动（M1：矢量数据）");
+
+        // 命令行带文件时直接加载：`rustatlas samples/面.shp`
+        if let Some(arg) = std::env::args().nth(1) {
+            let p = PathBuf::from(arg);
+            if p.is_file()
+                && let Err(e) = state.load_vector(&p)
+            {
+                state.push_log(format!("加载失败：{e}"));
+            }
+        }
+
         Self {
             state,
             last_central: egui::Vec2::new(1200.0, 700.0),
+            frames: 0,
         }
+    }
+
+    /// `RUSTATLAS_SNAPSHOT=<png>` 时，第 45 帧用 egui 自己的截图回调存图并退出。
+    ///
+    /// 这比抓屏可靠：不依赖窗口是否在前台、也不受 DWM 合成影响，
+    /// 拿到的是 egui 真实提交的这一帧。
+    fn maybe_snapshot(&self, ctx: &egui::Context) {
+        let Ok(path) = std::env::var("RUSTATLAS_SNAPSHOT") else {
+            return;
+        };
+        // 窗口在后台时 egui 会停止重绘，帧数永远到不了 45 —— 必须自己催。
+        ctx.request_repaint();
+        if self.frames != 45 {
+            return;
+        }
+        let path = std::path::PathBuf::from(path);
+        ctx.request_screenshot(move |img| {
+            let [w, h] = img.resolution();
+            let mut rgba = Vec::with_capacity(w * h * 4);
+            for p in img.pixels() {
+                rgba.extend_from_slice(&p.to_srgba_unmultiplied());
+            }
+            if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, rgba)
+                && let Err(e) = buf.save(&path)
+            {
+                eprintln!("截图保存失败：{e}");
+            }
+            std::process::exit(0);
+        });
     }
 
     fn tick(&mut self, ctx: &egui::Context) {
@@ -44,8 +87,34 @@ impl RustAtlas {
         self.state.status.gpu_jobs = 0;
     }
 
+    fn import_dialog(&mut self) {
+        let picked = rfd::FileDialog::new()
+            .add_filter("矢量数据", &["shp", "geojson", "json"])
+            .set_title("导入矢量数据")
+            .pick_file();
+        if let Some(p) = picked {
+            self.import(&p);
+        }
+    }
+
+    fn import(&mut self, path: &Path) {
+        match self.state.load_vector(path) {
+            Ok(_) => {
+                self.state.status.message = format!(
+                    "已加载 {}",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                );
+            }
+            Err(e) => {
+                self.state.push_log(format!("加载失败：{e}"));
+                self.state.status.message = "加载失败".to_string();
+            }
+        }
+    }
+
     fn dispatch(&mut self, cmd: &'static str) {
         match cmd {
+            "data.add" | "data.add_vector" => self.import_dialog(),
             "atlas.wizard" | "layout.new" | "project.new_map" => {
                 crate::panes::open_layout(&mut self.state);
             }
@@ -76,7 +145,7 @@ impl RustAtlas {
             }
             "help.about" => self
                 .state
-                .push_log("RustAtlas 0.1.0 · Rust + egui 0.38 · 里程碑 M0"),
+                .push_log("RustAtlas 0.2.0 · Rust + egui 0.38 · 里程碑 M1"),
             other => {
                 let name = other.to_string();
                 self.state.push_log(format!("{name}：尚未实现"));
@@ -94,6 +163,50 @@ impl RustAtlas {
             screen,
         };
         self.state.doc_mut().extent = view.zoomed_at(area.x * 0.5, area.y * 0.5, factor).extent;
+    }
+
+    /// 拖进来的文件直接当矢量数据加载；悬停时给提示，否则用户不知道窗口收不收。
+    fn handle_drops(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        });
+        let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
+
+        if hovering {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("drop_overlay"),
+            ));
+            let rect = ctx.content_rect();
+            painter.rect_filled(rect, 0.0, egui::Color32::from_black_alpha(40));
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "松开以导入矢量数据（.shp）",
+                egui::FontId::proportional(18.0),
+                egui::Color32::WHITE,
+            );
+        }
+
+        for p in dropped {
+            let ext = p
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            // .dbf/.shx/.prj 是伴生文件，跟着 .shp 一起拖进来时静默忽略。
+            if matches!(
+                ext.as_str(),
+                "dbf" | "shx" | "prj" | "sbn" | "sbx" | "cpg" | "xml"
+            ) {
+                continue;
+            }
+            self.import(&p);
+        }
     }
 
     fn show_doc(&mut self, ui: &mut egui::Ui) {
@@ -114,7 +227,10 @@ impl RustAtlas {
 impl eframe::App for RustAtlas {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.frames += 1;
         self.tick(&ctx);
+        self.maybe_snapshot(&ctx);
+        self.handle_drops(&ctx);
 
         egui::Panel::top("ribbon_tabs")
             .exact_size(atlas_ui::ribbon::TAB_BAR_HEIGHT)
@@ -185,11 +301,5 @@ impl eframe::App for RustAtlas {
             self.last_central = ui.available_size();
             self.show_doc(ui);
         });
-    }
-}
-
-impl Default for RustAtlas {
-    fn default() -> Self {
-        unreachable!("RustAtlas 需要 CreationContext 才能装配字体")
     }
 }

@@ -5,6 +5,13 @@
 
 use std::sync::OnceLock;
 
+pub mod builtin_layers;
+pub mod vector;
+
+pub use vector::{
+    AttrValue, Feature, FieldDef, FieldType, Geom, IoError, VectorLayer, read_shapefile,
+};
+
 #[derive(Debug)]
 pub struct Country {
     pub name: String,

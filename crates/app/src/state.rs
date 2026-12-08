@@ -1,8 +1,11 @@
 //! 应用状态：文档 tab、选择、面板开关、状态栏。
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::path::Path;
+use std::sync::Arc;
 
-use atlas_core::{BBox, LayerId, Project};
+use atlas_core::{BBox, Layer, LayerId, Project, Rgba, SourceRef, Symbol, Symbology};
+use atlas_io::{VectorLayer, read_shapefile};
 use atlas_render::project;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -100,13 +103,21 @@ pub struct AppState {
     pub basemap_open: bool,
     pub status: StatusInfo,
     pub log: VecDeque<String>,
+    /// 运行时几何，不入项目文件。
+    pub datasets: HashMap<LayerId, Arc<VectorLayer>>,
+    pub next_layer_id: LayerId,
+    pub last_aspect: f64,
     pub frame_times: VecDeque<f32>,
-    pub last_interaction: f64,
 }
 
 impl AppState {
     pub fn new() -> Self {
         let project = crate::demo::demo_project();
+        let mut datasets: HashMap<LayerId, Arc<VectorLayer>> = HashMap::new();
+        datasets.insert(1, Arc::new(atlas_io::builtin_layers::countries()));
+        datasets.insert(2, Arc::new(atlas_io::builtin_layers::lakes()));
+        datasets.insert(3, Arc::new(atlas_io::builtin_layers::rivers()));
+        datasets.insert(4, Arc::new(atlas_io::builtin_layers::places()));
         let selected = project
             .layers
             .iter()
@@ -127,8 +138,10 @@ impl AppState {
             basemap_open: false,
             status: StatusInfo::default(),
             log: VecDeque::new(),
+            datasets,
+            next_layer_id: 10,
+            last_aspect: 1.6,
             frame_times: VecDeque::with_capacity(64),
-            last_interaction: 0.0,
             project,
         }
     }
@@ -186,4 +199,131 @@ impl AppState {
             self.project.layers.insert(0, l);
         }
     }
+}
+
+impl AppState {
+    /// 读一个矢量文件并加入图层树。成功时选中新图层并缩放到它的范围。
+    pub fn load_vector(&mut self, path: &Path) -> Result<LayerId, String> {
+        let ds = read_shapefile(path).map_err(|e| e.to_string())?;
+        if ds.features.is_empty() {
+            return Err(format!("{} 里没有可用的要素", path.display()));
+        }
+        let id = self.next_layer_id;
+        self.next_layer_id += 1;
+
+        let symbology = default_symbology(&ds);
+        let layer = Layer {
+            id,
+            name: ds.name.clone(),
+            kind: ds.kind,
+            visible: true,
+            expanded: ds.features.len() <= 12,
+            symbology,
+            source: SourceRef::File(path.display().to_string()),
+            feature_count: ds.features.len(),
+            min_scale: None,
+            max_scale: None,
+        };
+
+        self.push_log(format!(
+            "已加载 {}：{} 个{}要素，{} 个字段{}",
+            ds.name,
+            ds.features.len(),
+            ds.kind.label(),
+            ds.fields.len(),
+            if ds.crs_wkt.is_some() {
+                format!("，CRS {}", ds.crs.name())
+            } else {
+                "，无 .prj（按经纬度处理）".to_string()
+            }
+        ));
+
+        self.datasets.insert(id, Arc::new(ds));
+        self.project.layers.push(layer);
+        self.selected_layer = Some(id);
+        self.zoom_to_layer(id);
+        Ok(id)
+    }
+
+    pub fn zoom_to_layer(&mut self, id: LayerId) {
+        let Some(ds) = self.datasets.get(&id) else {
+            return;
+        };
+        let b = ds.bbox;
+        if !b.is_valid() {
+            return;
+        }
+        let [x0, y0] = atlas_render::project(b.min_x, b.max_y);
+        let [x1, y1] = atlas_render::project(b.max_x, b.min_y);
+        let e = BBox::new(x0, y0, x1, y1)
+            .padded(0.05)
+            .fit_aspect(self.last_aspect.max(0.2));
+        self.doc_mut().extent = e;
+    }
+
+    pub fn dataset(&self, id: LayerId) -> Option<&Arc<VectorLayer>> {
+        self.datasets.get(&id)
+    }
+}
+
+/// 新图层的默认符号化：
+/// - 面且要素不多、有整型/文本字段 → 按该字段分类，图例才有信息量
+/// - 其余 → 单符号
+fn default_symbology(ds: &VectorLayer) -> Symbology {
+    // 低饱和但彼此可辨：八张图叠在一起时仍能一眼分开。
+    const PALETTE: [Rgba; 10] = [
+        Rgba::rgb(0xA8, 0xC8, 0xE0),
+        Rgba::rgb(0xE8, 0xC4, 0x96),
+        Rgba::rgb(0xB4, 0xD2, 0xB0),
+        Rgba::rgb(0xE0, 0xAE, 0xB8),
+        Rgba::rgb(0xD2, 0xCB, 0xA0),
+        Rgba::rgb(0x9E, 0xC0, 0xD8),
+        Rgba::rgb(0xE4, 0xB8, 0x92),
+        Rgba::rgb(0xCB, 0xC2, 0x96),
+        Rgba::rgb(0xAE, 0xC2, 0xBE),
+        Rgba::rgb(0xDB, 0xBB, 0xB0),
+    ];
+
+    if ds.kind == atlas_core::GeometryKind::Polygon
+        && ds.features.len() <= PALETTE.len()
+        && let Some(field) = ds
+            .fields
+            .iter()
+            .find(|f| matches!(f.ty, atlas_io::FieldType::Int | atlas_io::FieldType::Text))
+    {
+        let values = ds.unique_values(&field.name, PALETTE.len());
+        if values.len() > 1 {
+            let classes = values
+                .iter()
+                .enumerate()
+                .map(|(i, v)| atlas_core::Category {
+                    value: v.clone(),
+                    label: v.clone(),
+                    symbol: Symbol {
+                        fill: PALETTE[i % PALETTE.len()],
+                        stroke: Rgba::rgb(0x5A, 0x64, 0x70),
+                        width: 1.0,
+                        radius: 0.0,
+                    },
+                })
+                .collect();
+            return Symbology::Categorized {
+                field: field.name.clone(),
+                classes,
+            };
+        }
+    }
+
+    if ds.kind == atlas_core::GeometryKind::Point {
+        return Symbology::Single(Symbol::point(Rgba::rgb(0xC4, 0x5F, 0x33), 3.5));
+    }
+    if ds.kind == atlas_core::GeometryKind::Line {
+        return Symbology::Single(Symbol::line(Rgba::rgb(0x4A, 0x7D, 0xA8), 1.4));
+    }
+    Symbology::Single(Symbol {
+        fill: Rgba::rgb(0xE9, 0xDF, 0xC8),
+        stroke: Rgba::rgb(0x6B, 0x75, 0x80),
+        width: 0.8,
+        radius: 0.0,
+    })
 }

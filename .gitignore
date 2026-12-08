@@ -7,3 +7,6 @@ Thumbs.db
 .vscode/
 *.log
 samples/**/*.pdf
+
+# ArcGIS 编辑锁文件
+*.sr.lock

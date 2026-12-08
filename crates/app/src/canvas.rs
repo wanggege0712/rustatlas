@@ -1,11 +1,11 @@
 //! 地图视图的画布。
 //!
-//! M0 直接走 egui 的 `Painter` 与三角化 Mesh；M2 会把这段逻辑搬进
-//! `atlas-render`，换成 `Canvas` trait + tiny-skia，让预览和导出一致。
-//! 这里刻意把「计算」与「绘制」分开：`View` 负责坐标，绘制函数只拿屏幕坐标。
+//! 渲染只有一条路径：`AppState.datasets` 里的 `VectorLayer`（经纬度几何）→
+//! Web Mercator → 屏幕。内置示例数据和 Shapefile 走同一段代码，
+//! 所以换数据源不会改变观感。
 
-use atlas_core::{Layer, Rgba, SourceRef, Symbology};
-use atlas_io::builtin_world;
+use atlas_core::{GeometryKind, Layer, Rgba, Symbol, Symbology};
+use atlas_io::{Feature, Geom, VectorLayer};
 use atlas_render::{ScreenRect, View, project, unproject};
 use atlas_ui::fonts::icon_font;
 use atlas_ui::icons;
@@ -21,6 +21,14 @@ const GRATICULE: Color32 = Color32::from_rgb(0xD3, 0xDD, 0xE8);
 const LAND_BORDER: Color32 = Color32::from_rgb(0x92, 0x9C, 0xA6);
 const LABEL: Color32 = Color32::from_rgb(0x54, 0x5F, 0x6B);
 
+#[derive(Clone, Copy)]
+struct Style {
+    fill: Color32,
+    stroke: Color32,
+    width: f32,
+    radius: f32,
+}
+
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
@@ -28,6 +36,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     // 视图范围必须与视口同宽高比，否则墨卡托世界图会被拉伸。
     // 只在比例偏差超过 1% 时修正，所以拖动和缩放不会反复触发。
     let aspect = f64::from(rect.width() / rect.height().max(1.0));
+    state.last_aspect = aspect;
     {
         let e = state.doc().extent;
         let cur = if e.height() > 0.0 {
@@ -77,7 +86,6 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
                 screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
             };
             doc.extent = v.panned(d.x, d.y).extent;
-            state.last_interaction = ui.input(|i| i.time);
         }
     }
 
@@ -93,7 +101,6 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
             screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
         };
         doc.extent = v.zoomed_at(hover.x, hover.y, factor).extent;
-        state.last_interaction = ui.input(|i| i.time);
     }
 
     if let Some(pos) = resp.hover_pos()
@@ -107,16 +114,17 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
         let [lon, lat] = unproject(wx, wy);
         state.status.lon = lon;
         state.status.lat = lat;
-        let mpp = v.meters_per_pixel(lat);
         state.status.scale_denominator = v.scale_denominator(lat);
-        state.status.zoom_level = -(mpp.max(1e-9) / 156_543.0).log2();
+        state.status.zoom_level = -(v.meters_per_pixel(lat).max(1e-9) / 156_543.0).log2();
     } else if let Some(doc) = state.tabs.get(state.active_tab) {
         let v = View {
             extent: doc.extent,
             screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
         };
         let c = v.extent.center();
-        let lat = unproject(c[0], c[1])[1];
+        let [lon, lat] = unproject(c[0], c[1]);
+        state.status.lon = lon;
+        state.status.lat = lat;
         state.status.scale_denominator = v.scale_denominator(lat);
         state.status.zoom_level = -(v.meters_per_pixel(lat).max(1e-9) / 156_543.0).log2();
     }
@@ -155,99 +163,100 @@ fn draw_graticule(painter: &Painter, view: View, rect: Rect) {
 }
 
 fn draw_layers(painter: &Painter, state: &AppState, view: View) {
-    let world = builtin_world();
     for layer in &state.project.layers {
         if !layer.visible {
             continue;
         }
-        match &layer.source {
-            SourceRef::Builtin("countries") => {
-                let (breaks, colors) = graduated(layer);
-                for c in &world.countries {
-                    let color = bin_color(breaks, colors, c.pop);
-                    for ring in &c.rings {
-                        fill_ring(painter, view, ring, color, Stroke::new(0.5, LAND_BORDER));
-                    }
-                }
+        let Some(ds) = state.datasets.get(&layer.id) else {
+            continue;
+        };
+        for f in &ds.features {
+            let st = resolve_style(layer, ds, f);
+            draw_geom(painter, view, &f.geom, st);
+        }
+        if layer.kind == GeometryKind::Point {
+            label_points(painter, view, ds);
+        }
+    }
+}
+
+fn draw_geom(painter: &Painter, view: View, geom: &Geom, st: Style) {
+    match geom {
+        Geom::Polygon(rings) => {
+            for ring in rings {
+                fill_ring(
+                    painter,
+                    view,
+                    ring,
+                    st.fill,
+                    Stroke::new(st.width, st.stroke),
+                );
             }
-            SourceRef::Builtin("lakes") => {
-                let fill = single_fill(layer);
-                for l in &world.lakes {
-                    for ring in &l.rings {
-                        fill_ring(painter, view, ring, fill, Stroke::new(0.5, fill));
-                    }
-                }
+        }
+        Geom::Line(pts) => {
+            if pts.len() < 2 {
+                return;
             }
-            SourceRef::Builtin("rivers") => {
-                let (color, width) = single_line(layer);
-                for r in &world.rivers {
-                    let pts: Vec<Pos2> = r
-                        .line
-                        .iter()
-                        .map(|p| {
-                            let [x, y] = project(f64::from(p[0]), f64::from(p[1]));
-                            let [sx, sy] = view.to_screen(x, y);
-                            egui::pos2(sx, sy)
-                        })
-                        .collect();
-                    if pts.len() >= 2 {
-                        painter.add(Shape::line(pts, Stroke::new(width, color)));
-                    }
-                }
-            }
-            SourceRef::Builtin("places") => {
-                let (breaks, colors) = graduated(layer);
-                for p in &world.places {
-                    let [x, y] = project(f64::from(p.lon), f64::from(p.lat));
+            let screen: Vec<Pos2> = pts
+                .iter()
+                .map(|p| {
+                    let [x, y] = project(p[0], p[1]);
                     let [sx, sy] = view.to_screen(x, y);
-                    let color = bin_color(breaks, colors, p.pop);
-                    let r = 1.2 + (p.pop.max(0.0) / 4.0e7).sqrt() as f32 * 3.2;
-                    painter.circle_filled(egui::pos2(sx, sy), r, color);
-                }
+                    egui::pos2(sx, sy)
+                })
+                .collect();
+            painter.add(Shape::line(screen, Stroke::new(st.width, st.stroke)));
+        }
+        Geom::Point(p) => {
+            let [x, y] = project(p[0], p[1]);
+            let [sx, sy] = view.to_screen(x, y);
+            let c = egui::pos2(sx, sy);
+            painter.circle_filled(c, st.radius, st.fill);
+            painter.circle_stroke(c, st.radius, Stroke::new(0.8, st.stroke));
+        }
+    }
+}
+
+fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature) -> Style {
+    let from_symbol = |s: &Symbol| Style {
+        fill: c32(s.fill),
+        stroke: c32(s.stroke),
+        width: s.width.max(0.4),
+        radius: s.radius.max(2.0),
+    };
+
+    match &layer.symbology {
+        Symbology::Single(s) => from_symbol(s),
+        Symbology::Categorized { field, classes } => {
+            let key = ds.attr(f, field).map(|v| v.key()).unwrap_or_default();
+            match classes.iter().find(|c| c.value == key) {
+                Some(c) => from_symbol(&c.symbol),
+                None => from_symbol(&classes.first().map(|c| c.symbol).unwrap_or(Symbol {
+                    fill: Rgba::rgb(0xD8, 0xDD, 0xE3),
+                    stroke: Rgba::rgb(0x8A, 0x93, 0x9C),
+                    width: 0.6,
+                    radius: 3.0,
+                })),
             }
-            _ => {}
         }
-    }
-
-    // 城市名：只标人口最多的若干个，并用矩形做最简避让。
-    let mut placed: Vec<Rect> = Vec::new();
-    for p in world.places.iter().take(28) {
-        let [x, y] = project(f64::from(p.lon), f64::from(p.lat));
-        let [sx, sy] = view.to_screen(x, y);
-        if sx < 0.0 || sy < 0.0 {
-            continue;
+        Symbology::Graduated {
+            field,
+            breaks,
+            colors,
+        } => {
+            let v = ds.attr(f, field).and_then(|a| a.as_f64()).unwrap_or(0.0);
+            let fill = bin_color(breaks, colors, v);
+            Style {
+                fill,
+                stroke: LAND_BORDER,
+                width: 0.5,
+                radius: if layer.kind == GeometryKind::Point {
+                    1.5 + (v.max(0.0) / 4.0e7).sqrt() as f32 * 3.2
+                } else {
+                    0.0
+                },
+            }
         }
-        let galley = painter.layout_no_wrap(p.name.clone(), FontId::proportional(9.5), LABEL);
-        let r = Rect::from_min_size(
-            egui::pos2(sx + 3.0, sy - galley.size().y * 0.5),
-            galley.size(),
-        );
-        if placed.iter().any(|o| o.intersects(r)) {
-            continue;
-        }
-        placed.push(r);
-        painter.galley(r.min, galley, LABEL);
-    }
-}
-
-fn graduated(layer: &Layer) -> (&[f64], &[Rgba]) {
-    match &layer.symbology {
-        Symbology::Graduated { breaks, colors, .. } => (breaks.as_slice(), colors.as_slice()),
-        _ => (&[], &[]),
-    }
-}
-
-fn single_fill(layer: &Layer) -> Color32 {
-    match &layer.symbology {
-        Symbology::Single(s) => c32(s.fill),
-        _ => Color32::GRAY,
-    }
-}
-
-fn single_line(layer: &Layer) -> (Color32, f32) {
-    match &layer.symbology {
-        Symbology::Single(s) => (c32(s.stroke), s.width),
-        _ => (Color32::GRAY, 1.0),
     }
 }
 
@@ -268,14 +277,14 @@ fn c32(c: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
-fn fill_ring(painter: &Painter, view: View, ring: &[[f32; 2]], fill: Color32, stroke: Stroke) {
+fn fill_ring(painter: &Painter, view: View, ring: &[[f64; 2]], fill: Color32, stroke: Stroke) {
     if ring.len() < 3 {
         return;
     }
     let mut pts = Vec::with_capacity(ring.len());
     let mut flat = Vec::with_capacity(ring.len() * 2);
     for p in ring {
-        let [x, y] = project(f64::from(p[0]), f64::from(p[1]));
+        let [x, y] = project(p[0], p[1]);
         let [sx, sy] = view.to_screen(x, y);
         pts.push(egui::pos2(sx, sy));
         flat.push(f64::from(sx));
@@ -296,6 +305,35 @@ fn fill_ring(painter: &Painter, view: View, ring: &[[f32; 2]], fill: Color32, st
     let mut outline = pts;
     outline.push(outline[0]);
     painter.add(Shape::line(outline, stroke));
+}
+
+/// 点图层的名称标注。只标前若干个，用矩形做最简避让。
+fn label_points(painter: &Painter, view: View, ds: &VectorLayer) {
+    let Some(idx) = ds.field_index("name") else {
+        return;
+    };
+    let mut placed: Vec<Rect> = Vec::new();
+    for f in ds.features.iter().take(40) {
+        let Geom::Point(p) = &f.geom else { continue };
+        let Some(name) = f.attrs.get(idx).map(|v| v.as_str()) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let [x, y] = project(p[0], p[1]);
+        let [sx, sy] = view.to_screen(x, y);
+        let galley = painter.layout_no_wrap(name, FontId::proportional(9.5), LABEL);
+        let r = Rect::from_min_size(
+            egui::pos2(sx + 4.0, sy - galley.size().y * 0.5),
+            galley.size(),
+        );
+        if placed.iter().any(|o| o.intersects(r)) {
+            continue;
+        }
+        placed.push(r);
+        painter.galley(r.min, galley, LABEL);
+    }
 }
 
 fn draw_overview_furniture(_ui: &Ui, painter: &Painter, state: &AppState, view: View, rect: Rect) {
@@ -357,15 +395,13 @@ fn draw_overview_furniture(_ui: &Ui, painter: &Painter, state: &AppState, view: 
         );
     }
 
-    // 署名
     painter.text(
         egui::pos2(rect.max.x - 12.0, rect.max.y - 10.0),
         Align2::RIGHT_BOTTOM,
-        "Natural Earth 110m · WGS 84 / Web Mercator",
+        "WGS 84 / Web Mercator",
         FontId::proportional(9.0),
         TEXT_WEAK,
     );
-    let _ = ACCENT;
 }
 
 fn nice_length(mpp: f64, target_px: f32) -> (f64, f32) {
@@ -461,42 +497,5 @@ fn zoom_buttons(ui: &mut Ui, state: &mut AppState, rect: Rect) {
         }
         resp.on_hover_text(*tip);
         y += 30.0;
-    }
-}
-
-#[cfg(test)]
-mod triangulate_tests {
-    #[test]
-    fn world_rings_triangulate() {
-        let w = atlas_io::builtin_world();
-        let mut ok = 0;
-        let mut fail = 0;
-        let mut empty = 0;
-        let mut pts = 0usize;
-        for c in &w.countries {
-            for r in &c.rings {
-                pts += r.len();
-                let flat: Vec<f64> = r
-                    .iter()
-                    .flat_map(|p| [f64::from(p[0]), f64::from(p[1])])
-                    .collect();
-                match earcutr::earcut(&flat, &[], 2) {
-                    Ok(t) if t.is_empty() => empty += 1,
-                    Ok(_) => ok += 1,
-                    Err(_) => fail += 1,
-                }
-            }
-        }
-        println!("rings ok={ok} fail={fail} empty={empty} points={pts}");
-        println!("countries={} places={}", w.countries.len(), w.places.len());
-        let c0 = &w.countries[0];
-        println!(
-            "c0 name={} rings={} first={} pt0={:?}",
-            c0.name,
-            c0.rings.len(),
-            c0.rings[0].len(),
-            c0.rings[0][0]
-        );
-        assert!(ok > 100);
     }
 }

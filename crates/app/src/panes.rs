@@ -423,6 +423,7 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
     let kind = layer.kind;
     let items = layer.legend_items();
     let first_symbol = items.first().map(|i| i.symbol.fill);
+    let count = state.dataset(id).map(|d| d.features.len()).unwrap_or(0);
 
     let indent = 20.0;
     let (rect, resp) =
@@ -505,15 +506,45 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
         }
     }
 
-    if resp.clicked() {
+    let clicked = resp.clicked();
+    let double = resp.double_clicked();
+    let mut act_zoom = false;
+    let mut act_toggle = false;
+    resp.context_menu(|ui| {
+        ui.set_min_width(150.0);
+        if ui.button("缩放至图层").clicked() {
+            act_zoom = true;
+            ui.close();
+        }
+        if ui
+            .button(if visible {
+                "隐藏图层"
+            } else {
+                "显示图层"
+            })
+            .clicked()
+        {
+            act_toggle = true;
+            ui.close();
+        }
+        ui.separator();
+        ui.label(
+            RichText::new(format!("{} · {} 个要素", kind.label(), count))
+                .size(10.0)
+                .color(TEXT_FAINT),
+        );
+    });
+    if act_zoom {
+        state.zoom_to_layer(id);
+    }
+    if act_toggle && let Some(l) = state.project.layers.iter_mut().find(|l| l.id == id) {
+        l.visible = !l.visible;
+    }
+    if clicked {
         state.selected_layer = Some(id);
     }
-    if resp.double_clicked() {
-        state.doc_mut().extent = crate::state::world_extent();
-    }
-    if resp.secondary_clicked() {
-        state.selected_layer = Some(id);
-        state.push_log(format!("右键菜单（M1）：{name}"));
+    if double {
+        state.zoom_to_layer(id);
     }
 
     // 展开的图例
