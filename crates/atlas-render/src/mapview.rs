@@ -250,3 +250,38 @@ pub fn view_for(extent: atlas_core::BBox, screen: ScreenRect) -> View {
         screen,
     }
 }
+
+/// 1/2/5 × 10ⁿ 里最接近目标像素长度的那个，返回（米, 像素）。
+pub fn nice_length(mpp: f64, target_px: f32) -> (f64, f32) {
+    let target_m = mpp * f64::from(target_px);
+    if !target_m.is_finite() || target_m <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let exp = target_m.log10().floor();
+    let base = 10f64.powf(exp);
+    let n = target_m / base;
+    let mult = if n < 1.5 {
+        1.0
+    } else if n < 3.5 {
+        2.0
+    } else if n < 7.5 {
+        5.0
+    } else {
+        10.0
+    };
+    let meters = mult * base;
+    (meters, (meters / mpp) as f32)
+}
+
+pub fn format_distance(m: f64) -> String {
+    if m >= 1000.0 {
+        let km = m / 1000.0;
+        if km >= 100.0 {
+            format!("{km:.0} km")
+        } else {
+            format!("{km:.1} km")
+        }
+    } else {
+        format!("{m:.0} m")
+    }
+}

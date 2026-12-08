@@ -320,7 +320,7 @@ fn draw_scale_bar(
     if mpp <= 0.0 {
         return;
     }
-    let (meters, px) = nice_length(mpp, r.w.max(40.0) * 0.9);
+    let (meters, px) = mapview::nice_length(mpp, r.w.max(40.0) * 0.9);
     if px <= 1.0 {
         return;
     }
@@ -333,42 +333,8 @@ fn draw_scale_bar(
 
     let size = 7.0 * k;
     c.text("0", [x0, y0 - size * 1.2], size, TEXT, Anchor::Start);
-    let label = format_distance(meters);
+    let label = mapview::format_distance(meters);
     c.text(&label, [x0 + px, y0 - size * 1.2], size, TEXT, Anchor::End);
-}
-
-fn nice_length(mpp: f64, target_px: f32) -> (f64, f32) {
-    let target_m = mpp * f64::from(target_px);
-    if !target_m.is_finite() || target_m <= 0.0 {
-        return (0.0, 0.0);
-    }
-    let exp = target_m.log10().floor();
-    let base = 10f64.powf(exp);
-    let n = target_m / base;
-    let mult = if n < 1.5 {
-        1.0
-    } else if n < 3.5 {
-        2.0
-    } else if n < 7.5 {
-        5.0
-    } else {
-        10.0
-    };
-    let meters = mult * base;
-    (meters, (meters / mpp) as f32)
-}
-
-fn format_distance(m: f64) -> String {
-    if m >= 1000.0 {
-        let km = m / 1000.0;
-        if km >= 100.0 {
-            format!("{km:.0} km")
-        } else {
-            format!("{km:.1} km")
-        }
-    } else {
-        format!("{m:.0} m")
-    }
 }
 
 // ------------------------------------------------------------------ 指北针
