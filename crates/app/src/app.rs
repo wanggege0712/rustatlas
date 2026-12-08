@@ -72,6 +72,7 @@ impl RustAtlas {
                 Path::new(&out),
                 &state.page_index,
                 coverage,
+                |_, _| {},
             ) {
                 Ok(r) => eprintln!("导出 PDF {} · {} 页 · {} ms", r.path, r.pages, r.millis),
                 Err(e) => eprintln!("导出失败：{e}"),
@@ -199,6 +200,11 @@ impl RustAtlas {
 
     /// 导出整本 PDF。放到后台线程：8 页 300 dpi 要十几秒，同步做会让窗口"未响应"。
     fn export_pdf_async(&mut self, path: std::path::PathBuf) {
+        // 导出进行中再点一次会起第二个线程写同一个文件，两边都写坏。
+        if self.state.export_job.is_some() {
+            self.state.push_log("已有导出在进行，稍等");
+            return;
+        }
         let project = self.state.project.clone();
         let datasets = self.state.datasets.clone();
         let pages = self.state.page_index.clone();
@@ -206,6 +212,7 @@ impl RustAtlas {
         let dpi = f32::from(self.state.project.page.dpi);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let done = tx.clone();
             let r = atlas_render::export::export_pdf(
                 &project,
                 &datasets,
@@ -213,13 +220,18 @@ impl RustAtlas {
                 &path,
                 &pages,
                 coverage.as_ref(),
+                |i, n| {
+                    let _ = tx.send(crate::state::ExportMsg::Progress(i, n));
+                },
             )
             .map(|r| format!("已导出 {} · {} 页 · {} ms", r.path, r.pages, r.millis));
-            let _ = tx.send(r);
+            let _ = done.send(crate::state::ExportMsg::Done(r));
         });
         self.state.export_job = Some(crate::state::ExportJob {
             rx,
             label: "PDF".to_string(),
+            done: 0,
+            total: self.state.page_total().max(1) as usize,
         });
         self.state.push_log("开始导出 PDF…");
     }
@@ -237,28 +249,53 @@ impl RustAtlas {
 
     /// 拉一次后台导出的结果。
     fn poll_export_job(&mut self, ctx: &egui::Context) {
-        let Some(job) = &self.state.export_job else {
-            return;
-        };
-        match job.rx.try_recv() {
-            Ok(Ok(msg)) => {
-                self.state.push_log(msg);
-                self.state.status.message = "导出完成".to_string();
-                self.state.export_job = None;
+        use crate::state::ExportMsg;
+
+        let mut finished: Option<Result<String, String>> = None;
+        let mut status: Option<String> = None;
+        if let Some(job) = &mut self.state.export_job {
+            loop {
+                match job.rx.try_recv() {
+                    Ok(ExportMsg::Progress(i, n)) => {
+                        job.done = i;
+                        job.total = n;
+                    }
+                    Ok(ExportMsg::Done(r)) => {
+                        finished = Some(r);
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    // 线程没了却没发结果：别让界面永远停在"正在导出"。
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        finished = Some(Err("导出线程意外退出".to_string()));
+                        break;
+                    }
+                }
             }
-            Ok(Err(e)) => {
-                self.state.push_log(format!("导出失败：{e}"));
-                self.state.status.message = "导出失败".to_string();
-                self.state.export_job = None;
+            status = Some(if job.total > 0 {
+                format!("正在导出 {}… {}/{}", job.label, job.done, job.total)
+            } else {
+                format!("正在导出 {}…", job.label)
+            });
+        }
+
+        if let Some(r) = finished {
+            self.state.export_job = None;
+            match r {
+                Ok(msg) => {
+                    self.state.push_log(msg);
+                    self.state.status.message = "导出完成".to_string();
+                }
+                Err(e) => {
+                    self.state.push_log(format!("导出失败：{e}"));
+                    self.state.status.message = "导出失败".to_string();
+                }
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                let label = job.label.clone();
-                self.state.status.message = format!("正在导出 {label}…");
-                ctx.request_repaint_after(std::time::Duration::from_millis(200))
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.state.export_job = None;
-            }
+        } else if let Some(s) = status {
+            self.state.status.message = s;
+        }
+        if self.state.export_job.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
     }
 

@@ -87,9 +87,17 @@ impl Default for StatusInfo {
     }
 }
 
+/// 后台导出的消息：逐页进度 + 最终结果。
+pub enum ExportMsg {
+    Progress(usize, usize),
+    Done(Result<String, String>),
+}
+
 pub struct ExportJob {
-    pub rx: std::sync::mpsc::Receiver<Result<String, String>>,
+    pub rx: std::sync::mpsc::Receiver<ExportMsg>,
     pub label: String,
+    pub done: usize,
+    pub total: usize,
 }
 
 pub struct AppState {

@@ -105,6 +105,7 @@ pub fn export_pdf(
     path: &Path,
     pages: &PageIndex,
     coverage: Option<&Arc<VectorLayer>>,
+    mut on_page: impl FnMut(usize, usize),
 ) -> Result<PdfReport, String> {
     let started = std::time::Instant::now();
     let (width, height, px_per_mm) = page_raster_size(project, dpi);
@@ -160,6 +161,8 @@ pub fn export_pdf(
             width_pt: page_w_pt,
             height_pt: page_h_pt,
         });
+        // 一页画完就报一次：16 秒的导出没有任何反馈，用户会以为卡死了。
+        on_page(i + 1, count as usize);
     }
 
     pdf.write(path)?;
