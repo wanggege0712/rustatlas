@@ -64,7 +64,14 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, OCEAN);
 
-    // 地图视图的底图：直接铺在整个视图上（版式那边由 compose 负责）。
+    // 只用 `Default` 加需要变的那一项：这里原本把海色、标签色、unit_scale 又抄了一遍，
+    // 默认值一改，地图视图就会和出图悄悄不一致。
+    let opts = MapOptions {
+        graticule: graticule.then_some(Rgba::rgb(0xD3, 0xDD, 0xE8)),
+        ..MapOptions::default()
+    };
+
+    // 地图视图的底图：换算与版面共用 `basemap_uv`，两边不会画出不同的位置。
     if let Some(bm) = &state.basemap_image
         && let Some(tex) = state.basemap_tex.as_ref()
     {
@@ -72,20 +79,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             extent: state.doc().extent,
             screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
         };
-        let [x0, y0] = atlas_render::project(bm.extent.min_x, bm.extent.max_y);
-        let [x1, y1] = atlas_render::project(bm.extent.max_x, bm.extent.min_y);
-        let img = atlas_core::BBox::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));
-        let inter = img.intersect(&v.extent);
-        if inter.is_valid() && img.width() > 0.0 && img.height() > 0.0 {
-            let uv = [
-                ((inter.min_x - img.min_x) / img.width()) as f32,
-                ((inter.min_y - img.min_y) / img.height()) as f32,
-                ((inter.max_x - img.min_x) / img.width()) as f32,
-                ((inter.max_y - img.min_y) / img.height()) as f32,
-            ];
-            let p0 = v.to_screen(inter.min_x, inter.min_y);
-            let p1 = v.to_screen(inter.max_x, inter.max_y);
-            let r = egui::Rect::from_min_max(egui::pos2(p0[0], p0[1]), egui::pos2(p1[0], p1[1]));
+        let img = atlas_render::lonlat_bbox_to_merc(&bm.extent);
+        if let Some((uv, dst)) = atlas_render::basemap_uv(&img, &v) {
+            let r = egui::Rect::from_min_size(egui::pos2(dst.x, dst.y), egui::vec2(dst.w, dst.h));
             painter.image(
                 tex.id(),
                 r,
@@ -95,12 +91,6 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         }
     }
 
-    // 只用 `Default` 加需要变的那一项：这里原本把海色、标签色、unit_scale 又抄了一遍，
-    // 默认值一改，地图视图就会和出图悄悄不一致。
-    let opts = MapOptions {
-        graticule: graticule.then_some(Rgba::rgb(0xD3, 0xDD, 0xE8)),
-        ..MapOptions::default()
-    };
     {
         // 画布原点取 (0,0)、px_per_mm 取 1：`View::to_screen` 已经给出绝对屏幕坐标。
         let mut canvas = EguiCanvas::new(

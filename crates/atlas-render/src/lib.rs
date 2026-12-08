@@ -5,6 +5,8 @@
 
 use atlas_core::BBox;
 
+use crate::canvas::RectPx;
+
 pub mod canvas;
 pub mod compose;
 pub mod crs;
@@ -51,6 +53,44 @@ impl ScreenRect {
     pub fn contains(&self, px: f32, py: f32) -> bool {
         px >= self.x && py >= self.y && px <= self.x + self.w && py <= self.y + self.h
     }
+}
+
+/// 经纬度范围 → Mercator 归一化范围。
+///
+/// `MapFit::FixedExtent` 和底图都要这一步；直接把经纬度当 Mercator 用会得到
+/// `102..107` 这种量级的视野，画面全空（踩过一次）。
+pub fn lonlat_bbox_to_merc(b: &BBox) -> BBox {
+    let [x0, y0] = project(b.min_x, b.max_y);
+    let [x1, y1] = project(b.max_x, b.min_y);
+    BBox::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))
+}
+
+/// 影像在地图框里的落笔方式：源图 uv + 目标矩形。
+///
+/// 地图视图与版面各要一份、屏幕与导出又各要一份 —— 这份换算只能有一处，
+/// 否则影像和矢量的相对位置迟早会在某一种输出里错开。
+pub fn basemap_uv(img: &BBox, view: &View) -> Option<([f32; 4], RectPx)> {
+    let inter = img.intersect(&view.extent);
+    if !inter.is_valid() || img.width() <= 0.0 || img.height() <= 0.0 {
+        return None;
+    }
+    let uv = [
+        ((inter.min_x - img.min_x) / img.width()) as f32,
+        ((inter.min_y - img.min_y) / img.height()) as f32,
+        ((inter.max_x - img.min_x) / img.width()) as f32,
+        ((inter.max_y - img.min_y) / img.height()) as f32,
+    ];
+    let p0 = view.to_screen(inter.min_x, inter.min_y);
+    let p1 = view.to_screen(inter.max_x, inter.max_y);
+    Some((
+        uv,
+        RectPx::new(
+            p0[0],
+            p0[1],
+            (p1[0] - p0[0]).max(0.0),
+            (p1[1] - p0[1]).max(0.0),
+        ),
+    ))
 }
 
 /// 世界（投影后）→ 屏幕的变换。

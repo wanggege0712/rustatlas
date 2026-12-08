@@ -186,27 +186,10 @@ fn draw_map_frame(
 /// 影像与视图多半只部分重叠：先求交，再把交集映射成源图的 uv 与屏幕矩形，
 /// 这样"影像只盖住视野一角"也不会被拉伸到整个框。
 fn draw_basemap(c: &mut dyn Canvas, bm: &atlas_core::Basemap, view: &View) {
-    let [x0, y0] = project(bm.extent.min_x, bm.extent.max_y);
-    let [x1, y1] = project(bm.extent.max_x, bm.extent.min_y);
-    let img = atlas_core::BBox::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));
-    let inter = img.intersect(&view.extent);
-    if !inter.is_valid() || img.width() <= 0.0 || img.height() <= 0.0 {
+    let img = crate::lonlat_bbox_to_merc(&bm.extent);
+    let Some((uv, dst)) = crate::basemap_uv(&img, view) else {
         return;
-    }
-    let uv = [
-        ((inter.min_x - img.min_x) / img.width()) as f32,
-        ((inter.min_y - img.min_y) / img.height()) as f32,
-        ((inter.max_x - img.min_x) / img.width()) as f32,
-        ((inter.max_y - img.min_y) / img.height()) as f32,
-    ];
-    let p0 = view.to_screen(inter.min_x, inter.min_y);
-    let p1 = view.to_screen(inter.max_x, inter.max_y);
-    let dst = RectPx::new(
-        p0[0],
-        p0[1],
-        (p1[0] - p0[0]).max(0.0),
-        (p1[1] - p0[1]).max(0.0),
-    );
+    };
     c.image(&bm.rgb, bm.width, bm.height, uv, dst);
 }
 

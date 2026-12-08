@@ -101,9 +101,8 @@ impl RustAtlas {
             // 地图框按影像的长宽比调整：框接近方形、影像却接近 2:1，
             // 等比铺开就只能占中间一条，上下留白。
             if let Some(b) = state.basemap_image.as_ref() {
-                let [x0, y0] = atlas_render::project(b.extent.min_x, b.extent.max_y);
-                let [x1, y1] = atlas_render::project(b.extent.max_x, b.extent.min_y);
-                let aspect = (x1 - x0).abs() / (y1 - y0).abs().max(1e-9);
+                let m = atlas_render::lonlat_bbox_to_merc(&b.extent);
+                let aspect = m.width() / m.height().max(1e-9);
                 let mut map_bottom = 32.0 + 172.0;
                 if let Some(el) = state.project.elements.first_mut() {
                     let w = el.rect.w;
@@ -127,18 +126,9 @@ impl RustAtlas {
                 mf.fit = match bm_extent {
                     // `FixedExtent` 收的是 Mercator 归一化坐标，不是经纬度 ——
                     // 直接把经纬度塞进去，视野会跑到 102..107 这种量级上，画面全空。
-                    Some(b) => {
-                        let [x0, y0] = atlas_render::project(b.min_x, b.max_y);
-                        let [x1, y1] = atlas_render::project(b.max_x, b.min_y);
-                        atlas_core::MapFit::FixedExtent {
-                            bbox: atlas_core::BBox::new(
-                                x0.min(x1),
-                                y0.min(y1),
-                                x0.max(x1),
-                                y0.max(y1),
-                            ),
-                        }
-                    }
+                    Some(b) => atlas_core::MapFit::FixedExtent {
+                        bbox: atlas_render::lonlat_bbox_to_merc(&b),
+                    },
                     None => atlas_core::MapFit::WholeCoverage { margin_pct: 0.06 },
                 };
             }
