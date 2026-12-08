@@ -59,6 +59,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         labels: true,
         unit_scale: 1.0,
         label_color: Rgba::rgb(0x54, 0x5F, 0x6B),
+        focus_feature: None,
     };
     {
         // 画布原点取 (0,0)、px_per_mm 取 1：`View::to_screen` 已经给出绝对屏幕坐标。

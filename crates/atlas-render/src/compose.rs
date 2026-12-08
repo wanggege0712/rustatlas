@@ -134,10 +134,20 @@ fn draw_map_frame(
     let view: View = mapview::view_for(extent, ScreenRect::new(r.x, r.y, r.w, r.h));
 
     let unit_scale = c.px_per_mm() * 25.4 / 96.0;
+    // 只有画的是覆盖层本身时才淡化邻居：别的图层不该跟着变灰。
+    let focus_feature = match (
+        input.page_entry,
+        input.coverage,
+        input.project.series.coverage,
+    ) {
+        (Some(entry), Some(_), Some(lid)) => Some((lid, entry.feature)),
+        _ => None,
+    };
     let opts = MapOptions {
         labels: unit_scale < 3.5,
         unit_scale,
         graticule: None,
+        focus_feature,
         ..MapOptions::default()
     };
     let layers = focus_layers(input, mf.focus);

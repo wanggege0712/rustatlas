@@ -843,7 +843,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
         Element {
             id: 1,
             name: "地图框".to_string(),
-            rect: RectMm::new(left, 32.0, width, 186.0),
+            rect: RectMm::new(left, 32.0, width, 172.0),
             visible: true,
             locked: false,
             z: 0,
@@ -864,7 +864,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
         Element {
             id: 3,
             name: "图例".to_string(),
-            rect: RectMm::new(left + 3.0, 214.0, 64.0, 58.0),
+            rect: RectMm::new(left + 3.0, 208.0, 64.0, 56.0),
             visible: true,
             locked: false,
             z: 2,
@@ -877,7 +877,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
         Element {
             id: 4,
             name: "比例尺".to_string(),
-            rect: RectMm::new(left + 3.0, 276.0, 64.0, 8.0),
+            rect: RectMm::new(left + 3.0, 268.0, 64.0, 8.0),
             visible: true,
             locked: false,
             z: 3,
@@ -895,7 +895,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
         text_element(
             6,
             "页脚",
-            RectMm::new(left, 283.0, width, 8.0),
+            RectMm::new(left, 277.0, width, 8.0),
             8.0,
             TextAlign::Center,
             &[

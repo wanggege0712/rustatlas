@@ -20,6 +20,9 @@ pub struct MapOptions {
     /// 点半径、线宽、字号的比例。屏幕预览 1.0，300 dpi 约 3.13。
     pub unit_scale: f32,
     pub label_color: Rgba,
+    /// 地图册的"这一页讲谁"：`(图层, 要素下标)`。其余要素淡化，
+    /// 让当前要素从一群同色块里跳出来。
+    pub focus_feature: Option<(LayerId, usize)>,
 }
 
 impl Default for MapOptions {
@@ -30,6 +33,7 @@ impl Default for MapOptions {
             labels: true,
             unit_scale: 1.0,
             label_color: Rgba::rgb(0x54, 0x5F, 0x6B),
+            focus_feature: None,
         }
     }
 }
@@ -64,8 +68,15 @@ pub fn draw(
         let Some(ds) = datasets.get(&layer.id) else {
             continue;
         };
-        for f in &ds.features {
-            let st = resolve_style(layer, ds, f, opts.unit_scale);
+        for (i, f) in ds.features.iter().enumerate() {
+            let mut st = resolve_style(layer, ds, f, opts.unit_scale);
+            if let Some((lid, fi)) = opts.focus_feature
+                && lid == layer.id
+                && i != fi
+            {
+                st.fill = dimmed(st.fill);
+                st.stroke = dimmed(st.stroke);
+            }
             draw_geom(c, view, &f.geom, st, opts.unit_scale);
             drawn.features += 1;
         }
@@ -192,6 +203,20 @@ pub(crate) fn to_screen_geom(view: &View, geom: &Geom) -> ScreenGeom {
         ),
         Geom::Point(p) => ScreenGeom::Point(view.lonlat_to_screen(p[0], p[1])),
     }
+}
+
+/// 淡化：降饱和并向纸色靠，保留一点原色，邻居才不会被当成"没有数据"。
+fn dimmed(c: Rgba) -> Rgba {
+    const PAPER: [u8; 3] = [0xF7, 0xF7, 0xF5];
+    const KEEP: f32 = 0.30;
+    let mix =
+        |v: u8, p: u8| -> u8 { (f32::from(v) * KEEP + f32::from(p) * (1.0 - KEEP)).round() as u8 };
+    Rgba::new(
+        mix(c.r, PAPER[0]),
+        mix(c.g, PAPER[1]),
+        mix(c.b, PAPER[2]),
+        c.a,
+    )
 }
 
 fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale: f32) {
