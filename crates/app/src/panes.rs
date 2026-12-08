@@ -1343,7 +1343,9 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
                     .prefix("字号 ")
                     .suffix(" pt"),
             );
-            egui::ComboBox::from_id_salt("legend_cols")
+            // id 带上元素：切换选中的元素时，下拉的展开状态不该跟着跑过去
+            // （标注字段那处踩过同样的坑）。
+            egui::ComboBox::from_id_salt(("legend_cols", el.id))
                 .selected_text(format!("{} 列", l.columns))
                 .width(56.0)
                 .show_ui(ui, |ui| {
