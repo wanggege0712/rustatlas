@@ -1025,7 +1025,8 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
         };
         ui.horizontal(|ui| {
             ui.label(RichText::new("标注").size(9.5).color(TEXT_FAINT));
-            egui::ComboBox::from_id_salt("label_field")
+            // id 带上图层：否则切换图层时，下拉的展开状态会跟着上一个图层跑到新图层上。
+            egui::ComboBox::from_id_salt(("label_field", id))
                 .selected_text(if current.is_empty() {
                     "无".to_string()
                 } else {
