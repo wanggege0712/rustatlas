@@ -33,7 +33,7 @@ pub fn demo_project() -> Project {
             colors: POP_COLORS.to_vec(),
         },
         source: SourceRef::Builtin("countries"),
-        feature_count: 177,
+        feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
     };
@@ -46,7 +46,7 @@ pub fn demo_project() -> Project {
         expanded: false,
         symbology: Symbology::Single(Symbol::polygon(Rgba::rgb(0xA9, 0xC8, 0xDE))),
         source: SourceRef::Builtin("lakes"),
-        feature_count: 24,
+        feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
     };
@@ -59,7 +59,7 @@ pub fn demo_project() -> Project {
         expanded: false,
         symbology: Symbology::Single(Symbol::line(Rgba::rgb(0x7F, 0xA8, 0xC9), 1.0)),
         source: SourceRef::Builtin("rivers"),
-        feature_count: 13,
+        feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
     };
@@ -76,7 +76,7 @@ pub fn demo_project() -> Project {
             colors: CITY_COLORS.to_vec(),
         },
         source: SourceRef::Builtin("places"),
-        feature_count: 243,
+        feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
     };

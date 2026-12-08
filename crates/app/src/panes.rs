@@ -423,7 +423,7 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
     let kind = layer.kind;
     let items = layer.legend_items();
     let first_symbol = items.first().map(|i| i.symbol.fill);
-    let count = state.dataset(id).map(|d| d.features.len()).unwrap_or(0);
+    let count = layer.feature_count;
 
     let indent = 20.0;
     let (rect, resp) =

@@ -112,12 +112,18 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
-        let project = crate::demo::demo_project();
+        let mut project = crate::demo::demo_project();
         let mut datasets: HashMap<LayerId, Arc<VectorLayer>> = HashMap::new();
         datasets.insert(1, Arc::new(atlas_io::builtin_layers::countries()));
         datasets.insert(2, Arc::new(atlas_io::builtin_layers::lakes()));
         datasets.insert(3, Arc::new(atlas_io::builtin_layers::rivers()));
         datasets.insert(4, Arc::new(atlas_io::builtin_layers::places()));
+        // 要素数只有一个来源：数据集。demo 里的 0 只是占位，这里回填。
+        for layer in &mut project.layers {
+            if let Some(ds) = datasets.get(&layer.id) {
+                layer.feature_count = ds.features.len();
+            }
+        }
         let selected = project
             .layers
             .iter()
@@ -259,10 +265,6 @@ impl AppState {
             .padded(0.05)
             .fit_aspect(self.last_aspect.max(0.2));
         self.doc_mut().extent = e;
-    }
-
-    pub fn dataset(&self, id: LayerId) -> Option<&Arc<VectorLayer>> {
-        self.datasets.get(&id)
     }
 }
 
