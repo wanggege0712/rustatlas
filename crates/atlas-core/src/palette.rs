@@ -158,8 +158,10 @@ pub fn apply(sym: &mut Symbology, p: &Palette) {
                 ramp(p.colors, n)
             };
             for (c, col) in classes.iter_mut().zip(cols) {
+                // 只换填充。描边是"这一层要不要轮廓"的表达（默认是中性灰，
+                // 用户也可能自己调过），换色板不该把它一起抹掉 —— 分级的
+                // 分支本来就只动颜色，两个分支得守同一条规矩。
                 c.symbol.fill = col;
-                c.symbol.stroke = col.with_alpha(200);
             }
         }
         Symbology::Graduated { colors, .. } => {
