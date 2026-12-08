@@ -16,6 +16,20 @@ pub fn build_index(ds: &VectorLayer, series: &MapSeries) -> PageIndex {
             .unwrap_or_default()
     };
 
+    // 表达式先解析一次；写错了就退回"全部"并把错误带出去，
+    // 让界面明确告诉用户，而不是静默给出一份错的页。
+    let mut warning = None;
+    let expr = match &series.query {
+        PageQuery::Expression(src) if !src.trim().is_empty() => match crate::expr::parse(src) {
+            Ok(e) => Some(e),
+            Err(msg) => {
+                warning = Some(msg);
+                None
+            }
+        },
+        _ => None,
+    };
+
     let mut rows: Vec<(usize, String)> = Vec::new();
     for (i, _f) in ds.features.iter().enumerate() {
         let label = label_of(i);
@@ -36,9 +50,13 @@ pub fn build_index(ds: &VectorLayer, series: &MapSeries) -> PageIndex {
                     continue;
                 }
             }
-            // 表达式查询需要表达式引擎；M3 接上之前按全部处理，
-            // 界面会提示"表达式未生效"，而不是静默给出错误的页数。
-            PageQuery::Expression(_) => {}
+            PageQuery::Expression(_) => {
+                if let Some(e) = &expr
+                    && !e.eval(ds, i)
+                {
+                    continue;
+                }
+            }
         }
         rows.push((i, label));
     }
@@ -82,6 +100,7 @@ pub fn build_index(ds: &VectorLayer, series: &MapSeries) -> PageIndex {
                 page_no: n as u32 + 1,
             })
             .collect(),
+        warning,
         source_rev: 0,
         hash: 0,
     }

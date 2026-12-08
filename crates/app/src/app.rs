@@ -42,6 +42,12 @@ impl RustAtlas {
             crate::panes::open_layout(&mut state);
         }
 
+        // 页面查询（无头验证/截图用）：RUSTATLAS_QUERY="顺序 > 5"
+        if let Ok(q) = std::env::var("RUSTATLAS_QUERY") {
+            state.project.series.query = atlas_core::PageQuery::Expression(q);
+            state.rebuild_pages();
+        }
+
         // 翻页截图/导出：RUSTATLAS_PAGE=3
         if let Ok(v) = std::env::var("RUSTATLAS_PAGE")
             && let Ok(n) = v.parse::<u32>()

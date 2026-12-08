@@ -3,6 +3,7 @@
 //! 这个 crate 刻意不依赖 egui、tiny-skia 或任何 I/O：页面索引、图例求值、表达式
 //! 解析都要能在没有窗口的环境里跑单元测试。
 
+pub mod expr;
 pub mod font;
 pub mod series;
 pub mod vector;
@@ -532,6 +533,9 @@ pub struct PageEntry {
 #[derive(Clone, Debug, Default)]
 pub struct PageIndex {
     pub pages: Vec<PageEntry>,
+    /// 页面查询的告警（表达式写错之类）。界面直接显示这一句，
+    /// 而不是让用户对着"0 页"猜。
+    pub warning: Option<String>,
     pub source_rev: u64,
     pub hash: u64,
 }

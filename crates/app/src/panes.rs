@@ -915,7 +915,8 @@ fn query_text(q: &atlas_core::PageQuery) -> String {
         atlas_core::PageQuery::Selection(s) => format!("仅选中（{}）", s.len()),
         atlas_core::PageQuery::ValueList(v) if v.is_empty() => "全部要素".to_string(),
         atlas_core::PageQuery::ValueList(v) => format!("按值（{}）", v.len()),
-        atlas_core::PageQuery::Expression(_) => "表达式（未支持）".to_string(),
+        atlas_core::PageQuery::Expression(s) if s.trim().is_empty() => "表达式（空）".to_string(),
+        atlas_core::PageQuery::Expression(_) => "表达式".to_string(),
     }
 }
 
@@ -1043,6 +1044,28 @@ fn series_panel(ui: &mut Ui, state: &mut AppState) {
                 state.project.series.query = atlas_core::PageQuery::ValueList(picked);
             }
         }
+    }
+
+    // 表达式：写错了把错误原样显示，别让用户对着"0 页"猜。
+    if let atlas_core::PageQuery::Expression(src) = state.project.series.query.clone() {
+        let mut text = src;
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut text)
+                .hint_text("面积 > 1000 and 类型 = \"耕地\"")
+                .desired_width(150.0)
+                .font(egui::TextStyle::Small),
+        );
+        if resp.changed() {
+            state.project.series.query = atlas_core::PageQuery::Expression(text);
+            rebuild = true;
+        }
+    }
+    if let Some(w) = &state.page_index.warning {
+        ui.label(
+            RichText::new(w)
+                .size(9.5)
+                .color(egui::Color32::from_rgb(0xC0, 0x39, 0x2B)),
+        );
     }
 
     ui.horizontal(|ui| {
