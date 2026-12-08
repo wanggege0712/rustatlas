@@ -20,7 +20,13 @@ pub fn build_index(ds: &VectorLayer, series: &MapSeries) -> PageIndex {
     // 让界面明确告诉用户，而不是静默给出一份错的页。
     let mut warning = None;
     let expr = match &series.query {
-        PageQuery::Expression(src) if !src.trim().is_empty() => match crate::expr::parse(src) {
+        // 选了"表达式"却一个字没填：照旧按全部出图，但要说明白，
+        // 否则下拉写着"表达式（空）"、页数却是 8，看不出是哪一种。
+        PageQuery::Expression(src) if src.trim().is_empty() => {
+            warning = Some("表达式为空，按全部要素出图".to_string());
+            None
+        }
+        PageQuery::Expression(src) => match crate::expr::parse(src) {
             Ok(e) => Some(e),
             Err(msg) => {
                 warning = Some(msg);
