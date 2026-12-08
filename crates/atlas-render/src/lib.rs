@@ -8,7 +8,10 @@ use atlas_core::BBox;
 pub mod canvas;
 pub mod compose;
 pub mod crs;
+pub mod export;
+pub mod font;
 pub mod mapview;
+pub mod raster;
 
 /// 地球赤道周长（米），Web Mercator 的比例基准。
 pub const EQUATOR_M: f64 = 40_075_016.685_578_5;

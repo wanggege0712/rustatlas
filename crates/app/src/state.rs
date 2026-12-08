@@ -109,6 +109,7 @@ pub struct AppState {
     pub next_layer_id: LayerId,
     pub last_aspect: f64,
     pub layout: crate::layout::LayoutState,
+    pub export_request: bool,
     pub frame_times: VecDeque<f32>,
 }
 
@@ -150,6 +151,7 @@ impl AppState {
             next_layer_id: 10,
             last_aspect: 1.6,
             layout: crate::layout::LayoutState::new(),
+            export_request: false,
             frame_times: VecDeque::with_capacity(64),
             project,
         }

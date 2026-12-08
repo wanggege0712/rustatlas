@@ -283,6 +283,9 @@ fn draw_legend(
     let mut y = rect.y + pad;
     for (text, sw, color) in rows {
         let (_, h) = c.measure(&text, size);
+        if y + h * 1.35 > rect.bottom() - pad * 0.5 {
+            break;
+        }
         let mut x = rect.x + pad;
         if let Some(sw_color) = sw {
             let sy = y + (h - swatch[1]) * 0.5;
@@ -331,7 +334,7 @@ fn draw_scale_bar(
     c.fill_rect(RectPx::new(x0, y0, px * 0.5, h), TEXT);
     c.stroke_rect(RectPx::new(x0 + px * 0.5, y0, px * 0.5, h), TEXT, 0.5);
 
-    let size = 7.0 * k;
+    let size = pt_to_px(7.0, k);
     c.text("0", [x0, y0 - size * 1.2], size, TEXT, Anchor::Start);
     let label = mapview::format_distance(meters);
     c.text(&label, [x0 + px, y0 - size * 1.2], size, TEXT, Anchor::End);
@@ -369,7 +372,7 @@ fn draw_overview_placeholder(c: &mut dyn Canvas, r: RectPx) {
     let k = c.px_per_mm();
     c.fill_rect(r, Rgba::new(255, 255, 255, 200));
     c.stroke_rect(r, BORDER, 0.6);
-    let size = 7.0 * k;
+    let size = pt_to_px(7.0, k);
     c.text(
         "定位指示器（M6）",
         [r.x + 2.0 * k, r.y + 2.0 * k],

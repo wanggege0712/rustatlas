@@ -236,6 +236,9 @@ fn toolbar(ui: &mut Ui, state: &mut AppState, rect: Rect) {
         state.layout.selected = None;
     }
     let _ = has_sel;
+    if icon_btn(&mut child, icons::EXPORT, "导出 PNG") {
+        state.export_request = true;
+    }
 }
 
 fn icon_btn(ui: &mut Ui, icon: &str, tip: &str) -> bool {

@@ -42,6 +42,27 @@ impl RustAtlas {
             crate::panes::open_layout(&mut state);
         }
 
+        // 无头导出：`RUSTATLAS_EXPORT=out.png rustatlas 面.shp`
+        if let Ok(out) = std::env::var("RUSTATLAS_EXPORT") {
+            if state.project.elements.is_empty() {
+                crate::panes::open_layout(&mut state);
+            }
+            let dpi = f32::from(state.project.page.dpi);
+            match atlas_render::export::export_png(
+                &state.project,
+                &state.datasets,
+                dpi,
+                Path::new(&out),
+            ) {
+                Ok(r) => eprintln!(
+                    "导出 {} · {}×{} px · {} ms",
+                    r.path, r.width, r.height, r.millis
+                ),
+                Err(e) => eprintln!("导出失败：{e}"),
+            }
+            std::process::exit(0);
+        }
+
         Self {
             state,
             last_central: egui::Vec2::new(1200.0, 700.0),
@@ -92,6 +113,35 @@ impl RustAtlas {
         self.state.status.gpu_jobs = 0;
     }
 
+    fn export_png_dialog(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("PNG 图片", &["png"])
+            .set_file_name("atlas.png")
+            .save_file()
+        else {
+            return;
+        };
+        self.export_to(&path);
+    }
+
+    fn export_to(&mut self, path: &Path) {
+        let dpi = f32::from(self.state.project.page.dpi);
+        match atlas_render::export::export_png(&self.state.project, &self.state.datasets, dpi, path)
+        {
+            Ok(r) => {
+                self.state.push_log(format!(
+                    "已导出 {} · {}×{} px · {} ms",
+                    r.path, r.width, r.height, r.millis
+                ));
+                self.state.status.message = "导出完成".to_string();
+            }
+            Err(e) => {
+                self.state.push_log(format!("导出失败：{e}"));
+                self.state.status.message = "导出失败".to_string();
+            }
+        }
+    }
+
     fn import_dialog(&mut self) {
         let picked = rfd::FileDialog::new()
             .add_filter("矢量数据", &["shp", "geojson", "json"])
@@ -120,6 +170,7 @@ impl RustAtlas {
     fn dispatch(&mut self, cmd: &'static str) {
         match cmd {
             "data.add" | "data.add_vector" => self.import_dialog(),
+            "export.map" | "export.image" => self.export_png_dialog(),
             "atlas.wizard" | "layout.new" | "project.new_map" => {
                 crate::panes::open_layout(&mut self.state);
             }
@@ -301,6 +352,11 @@ impl eframe::App for RustAtlas {
             .show(ui, |ui| {
                 crate::panes::right(ui, &mut self.state);
             });
+
+        if self.state.export_request {
+            self.state.export_request = false;
+            self.export_png_dialog();
+        }
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
             self.last_central = ui.available_size();

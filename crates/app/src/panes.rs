@@ -852,7 +852,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
         Element {
             id: 3,
             name: "图例".to_string(),
-            rect: RectMm::new(left + 3.0, 224.0, 62.0, 46.0),
+            rect: RectMm::new(left + 3.0, 214.0, 64.0, 58.0),
             visible: true,
             locked: false,
             z: 2,
@@ -865,7 +865,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
         Element {
             id: 4,
             name: "比例尺".to_string(),
-            rect: RectMm::new(left + 3.0, 275.0, 62.0, 10.0),
+            rect: RectMm::new(left + 3.0, 276.0, 64.0, 8.0),
             visible: true,
             locked: false,
             z: 3,

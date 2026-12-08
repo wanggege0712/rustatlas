@@ -3,6 +3,7 @@
 //! 这个 crate 刻意不依赖 egui、tiny-skia 或任何 I/O：页面索引、图例求值、表达式
 //! 解析都要能在没有窗口的环境里跑单元测试。
 
+pub mod font;
 pub mod vector;
 
 pub type LayerId = u64;
