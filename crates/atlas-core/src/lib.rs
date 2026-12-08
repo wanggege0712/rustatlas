@@ -176,6 +176,9 @@ pub struct Symbol {
     pub stroke: Rgba,
     pub width: f32,
     pub radius: f32,
+    /// 虚线 `(实线段, 空白段)`，单位 pt（随 dpi 缩放）。`None` = 实线。
+    /// 高后果区边界这类"范围线"普遍用粗虚线，实线会被当成管线本身。
+    pub dash: Option<[f32; 2]>,
 }
 
 impl Symbol {
@@ -185,6 +188,7 @@ impl Symbol {
             stroke: fill.with_alpha(200),
             width: 0.6,
             radius: 0.0,
+            dash: None,
         }
     }
 
@@ -194,6 +198,7 @@ impl Symbol {
             stroke,
             width,
             radius: 0.0,
+            dash: None,
         }
     }
 
@@ -203,7 +208,14 @@ impl Symbol {
             stroke: Rgba::rgb(255, 255, 255),
             width: 1.0,
             radius,
+            dash: None,
         }
+    }
+
+    /// 改成虚线（链式，便于在一处配置符号时顺手加）。
+    pub fn dashed(mut self, on: f32, off: f32) -> Self {
+        self.dash = Some([on, off]);
+        self
     }
 }
 
@@ -392,6 +404,9 @@ pub struct Layer {
     /// `1:min_scale` 之外不画（`None` = 无下限）。
     pub min_scale: Option<f64>,
     pub max_scale: Option<f64>,
+    /// 点标注的字段组合，空表示不标。
+    /// 例如 `["惠民新村", "（", 人数, "人）"]` —— `Expr` 取要素字段。
+    pub label_spans: Vec<TextSpan>,
 }
 
 impl Layer {

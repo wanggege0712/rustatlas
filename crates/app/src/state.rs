@@ -259,7 +259,16 @@ impl AppState {
             feature_count: ds.features.len(),
             min_scale: None,
             max_scale: None,
+            label_spans: demo_labels(&ds),
         };
+
+        // 打开自己的数据时把编译进来的世界底图收起来：留着它，
+        // "全部图层"的范围会变成整个世界，几百公里的一条管线缩成一个点。
+        for l in &mut self.project.layers {
+            if matches!(l.source, atlas_core::SourceRef::Builtin(_)) {
+                l.visible = false;
+            }
+        }
 
         self.push_log(format!(
             "已加载 {}：{} 个{}要素，{} 个字段{}",
@@ -301,7 +310,51 @@ impl AppState {
 /// 新图层的默认符号化：
 /// - 面且要素不多、有整型/文本字段 → 按该字段分类，图例才有信息量
 /// - 其余 → 单符号
+/// `RUSTATLAS_STYLE=1` 时把符号调成高后果区出图的样子：
+/// 管线橙色粗线、范围面红色粗虚线、点标注名称。用来对照 ArcGIS 的成品版面。
+fn demo_style() -> bool {
+    std::env::var("RUSTATLAS_STYLE").is_ok()
+}
+
+fn demo_labels(ds: &VectorLayer) -> Vec<atlas_core::TextSpan> {
+    if !demo_style() || ds.kind != atlas_core::GeometryKind::Point {
+        return Vec::new();
+    }
+    // 第一个文本字段当标注内容；没有就退回第一个字段。
+    let name = ds
+        .fields
+        .iter()
+        .find(|f| f.ty == atlas_core::vector::FieldType::Text)
+        .or_else(|| ds.fields.first())
+        .map(|f| f.name.clone());
+    match name {
+        Some(n) => vec![atlas_core::TextSpan::Expr(n)],
+        None => Vec::new(),
+    }
+}
+
 fn default_symbology(ds: &VectorLayer) -> Symbology {
+    // 演示样式排在最前：它要压过下面的分色逻辑，否则多边形永远走调色板。
+    if demo_style() {
+        match ds.kind {
+            // 成品油管道：橙色粗实线
+            atlas_core::GeometryKind::Line => {
+                return Symbology::Single(Symbol::line(Rgba::rgb(0xE8, 0x5D, 0x1E), 3.2));
+            }
+            // 高后果区：红色粗虚线，不填充
+            atlas_core::GeometryKind::Polygon => {
+                return Symbology::Single(Symbol {
+                    fill: Rgba::new(0, 0, 0, 0),
+                    stroke: Rgba::rgb(0xD1, 0x2B, 0x2B),
+                    width: 2.0,
+                    radius: 0.0,
+                    dash: Some([10.0, 5.0]),
+                });
+            }
+            atlas_core::GeometryKind::Point => {}
+        }
+    }
+
     // 低饱和但彼此可辨：八张图叠在一起时仍能一眼分开。
     const PALETTE: [Rgba; 10] = [
         Rgba::rgb(0xA8, 0xC8, 0xE0),
@@ -338,6 +391,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                         stroke: Rgba::rgb(0x5A, 0x64, 0x70),
                         width: 1.0,
                         radius: 0.0,
+                        dash: None,
                     },
                 })
                 .collect();
@@ -359,6 +413,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
         stroke: Rgba::rgb(0x6B, 0x75, 0x80),
         width: 0.8,
         radius: 0.0,
+        dash: None,
     })
 }
 

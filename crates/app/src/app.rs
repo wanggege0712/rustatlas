@@ -28,8 +28,12 @@ impl RustAtlas {
         state.push_log("RustAtlas 0.2.0 启动（M1：矢量数据）");
 
         // 命令行带文件时直接加载：`rustatlas samples/面.shp`
-        if let Some(arg) = std::env::args().nth(1) {
-            let p = PathBuf::from(arg);
+        // 可传多个 shp：`rustatlas 线.shp 面.shp 点.shp`
+        for arg in std::env::args().skip(1) {
+            if arg.starts_with('-') || arg.starts_with("--") {
+                continue;
+            }
+            let p = PathBuf::from(&arg);
             if p.is_file()
                 && let Err(e) = state.load_vector(&p)
             {
@@ -70,6 +74,22 @@ impl RustAtlas {
                     state.rebuild_pages();
                 }
             }
+        }
+
+        // 让地图框显示全部图层（默认会锁定到当前选中图层）：
+        // RUSTATLAS_FOCUS_ALL=1
+        if std::env::var("RUSTATLAS_FOCUS_ALL").is_ok() {
+            if state.project.elements.is_empty() {
+                crate::panes::open_layout(&mut state);
+            }
+            if let Some(el) = state.project.elements.first_mut()
+                && let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
+            {
+                mf.focus = None;
+                mf.fit = atlas_core::MapFit::WholeCoverage { margin_pct: 0.06 };
+            }
+            state.project.series.enabled = false;
+            state.page_index = atlas_core::PageIndex::default();
         }
 
         // 页面查询（无头验证/截图用）：RUSTATLAS_QUERY="顺序 > 5"

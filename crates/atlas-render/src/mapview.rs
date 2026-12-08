@@ -83,7 +83,7 @@ pub fn draw(
             drawn.features += 1;
         }
         if opts.labels && layer.kind == GeometryKind::Point {
-            label_points(c, view, ds, opts);
+            label_points(c, view, layer, ds, opts);
         }
     }
 
@@ -109,6 +109,50 @@ pub fn draw(
         }
     }
     drawn
+}
+
+/// 把折线按虚线模式切成一段段实线段。
+///
+/// tiny-skia 没有 dash 的路径效果，egui 的 `dashed_line` 又只在 painter 上，
+/// 所以统一在几何层切 —— 两个后端拿到的是同一批线段，屏幕与出图不会不一样。
+fn dash_segments(pts: &[[f32; 2]], dash: [f32; 2], closed: bool) -> Vec<([f32; 2], [f32; 2])> {
+    let on = dash[0].max(0.5);
+    let off = dash[1].max(0.5);
+    let mut out: Vec<([f32; 2], [f32; 2])> = Vec::new();
+    let n = pts.len();
+    if n < 2 {
+        return out;
+    }
+    let mut drawing = true;
+    let mut left = on;
+    let edges = if closed { n } else { n - 1 };
+    for i in 0..edges {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        let seg = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        if seg <= f32::EPSILON {
+            continue;
+        }
+        let mut t = 0.0;
+        while t < seg {
+            let step = left.min(seg - t);
+            if drawing {
+                let t0 = t / seg;
+                let t1 = (t + step) / seg;
+                out.push((
+                    [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0],
+                    [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1],
+                ));
+            }
+            t += step;
+            left -= step;
+            if left <= 1e-4 {
+                drawing = !drawing;
+                left = if drawing { on } else { off };
+            }
+        }
+    }
+    out
 }
 
 fn draw_graticule(c: &mut dyn Canvas, view: &View, color: Rgba) {
@@ -142,6 +186,8 @@ pub struct Style {
     pub stroke: Rgba,
     pub width: f32,
     pub radius: f32,
+    /// 虚线 `(实线, 空白)`，此处已经是像素（乘过 unit_scale）。
+    pub dash: Option<[f32; 2]>,
 }
 
 pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f32) -> Style {
@@ -150,6 +196,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
         stroke: s.stroke,
         width: (s.width * unit_scale).max(0.35),
         radius: (s.radius * unit_scale).max(1.2),
+        dash: s.dash.map(|d| [d[0] * unit_scale, d[1] * unit_scale]),
     };
 
     match &layer.symbology {
@@ -159,6 +206,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
             match classes.iter().find(|c| c.value == key) {
                 Some(c) => from_symbol(&c.symbol),
                 None => from_symbol(&classes.first().map(|c| c.symbol).unwrap_or(Symbol {
+                    dash: None,
                     fill: Rgba::rgb(0xD8, 0xDD, 0xE3),
                     stroke: Rgba::rgb(0x8A, 0x93, 0x9C),
                     width: 0.6,
@@ -177,6 +225,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
                 fill,
                 stroke: Rgba::rgb(0x92, 0x9C, 0xA6),
                 width: 0.5 * unit_scale,
+                dash: None,
                 radius: if layer.kind == GeometryKind::Point {
                     (1.5 + (v.max(0.0) / 4.0e7).sqrt() as f32 * 3.2) * unit_scale
                 } else {
@@ -248,14 +297,31 @@ fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale
         ScreenGeom::Polygons(screen) => {
             c.fill_poly(&screen, st.fill);
             if st.width > 0.0 {
-                c.stroke_poly(&screen, st.stroke, st.width);
+                match st.dash {
+                    Some(d) => {
+                        for ring in &screen {
+                            for (a, b) in dash_segments(ring, d, true) {
+                                c.stroke_line(&[a, b], st.stroke, st.width);
+                            }
+                        }
+                    }
+                    None => c.stroke_poly(&screen, st.stroke, st.width),
+                }
             }
         }
         ScreenGeom::Line(screen) => {
             if screen.len() < 2 {
                 return;
             }
-            c.stroke_line(&screen, st.stroke, st.width.max(0.5 * unit_scale));
+            let w = st.width.max(0.5 * unit_scale);
+            match st.dash {
+                Some(d) => {
+                    for (a, b) in dash_segments(&screen, d, false) {
+                        c.stroke_line(&[a, b], st.stroke, w);
+                    }
+                }
+                None => c.stroke_line(&screen, st.stroke, w),
+            }
         }
         ScreenGeom::Point(c2) => {
             c.fill_circle(c2, st.radius, st.fill);
@@ -264,36 +330,77 @@ fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale
     }
 }
 
-fn label_points(c: &mut dyn Canvas, view: &View, ds: &VectorLayer, opts: &MapOptions) {
-    let Some(idx) = ds.field_index("name") else {
+/// 点标注：文字由 `layer.label_spans` 拼出（可含字段），带白描边压在影像上也看得清。
+fn label_points(
+    c: &mut dyn Canvas,
+    view: &View,
+    layer: &Layer,
+    ds: &VectorLayer,
+    opts: &MapOptions,
+) {
+    if layer.label_spans.is_empty() {
         return;
-    };
+    }
     let size = 9.5 * opts.unit_scale;
+    let halo = (size * 0.16).max(1.0);
     let mut placed: Vec<[f32; 4]> = Vec::new();
-    for f in ds.features.iter().take(40) {
+    for f in ds.features.iter().take(60) {
         let Geom::Point(p) = &f.geom else { continue };
-        let Some(name) = f.attrs.get(idx).map(|v| v.as_str()) else {
-            continue;
-        };
-        if name.is_empty() {
+        let text = label_text(&layer.label_spans, ds, f);
+        if text.trim().is_empty() {
             continue;
         }
         let [x, y] = project(p[0], p[1]);
         let [sx, sy] = view.to_screen(x, y);
-        let (w, h) = c.measure(&name, size);
-        let box_ = [sx + 4.0 * opts.unit_scale, sy - h * 0.5, w, h];
+        let (w, h) = c.measure(&text, size);
+        // 标签放点的右侧偏上，避免压住符号本身。
+        let box_ = [
+            sx + 5.0 * opts.unit_scale,
+            sy - h - 2.0 * opts.unit_scale,
+            w,
+            h,
+        ];
         if placed.iter().any(|o| overlaps(o, &box_)) {
             continue;
         }
         placed.push(box_);
+        // 四向偏移画白字当描边：tiny-skia 与 egui 都没有文字描边，
+        // 用几何偏移换取两端一致的表现。
+        for (dx, dy) in [(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)] {
+            c.text(
+                &text,
+                [box_[0] + dx * halo, box_[1] + dy * halo],
+                size,
+                Rgba::rgb(255, 255, 255),
+                crate::canvas::Anchor::Start,
+            );
+        }
         c.text(
-            &name,
+            &text,
             [box_[0], box_[1]],
             size,
             opts.label_color,
             crate::canvas::Anchor::Start,
         );
     }
+}
+
+/// 按 span 拼标注文字：`Literal` 原样、`Expr` 取要素字段。
+fn label_text(spans: &[atlas_core::TextSpan], ds: &VectorLayer, f: &Feature) -> String {
+    let mut out = String::new();
+    for sp in spans {
+        match sp {
+            atlas_core::TextSpan::Literal(t) => out.push_str(t),
+            atlas_core::TextSpan::Expr(name) => {
+                if let Some(i) = ds.field_index(name)
+                    && let Some(v) = f.attrs.get(i)
+                {
+                    out.push_str(&v.as_str());
+                }
+            }
+        }
+    }
+    out
 }
 
 fn overlaps(a: &[f32; 4], b: &[f32; 4]) -> bool {

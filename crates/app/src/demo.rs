@@ -36,6 +36,7 @@ pub fn demo_project() -> Project {
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
+        label_spans: Vec::new(),
     };
 
     let lakes = Layer {
@@ -49,6 +50,7 @@ pub fn demo_project() -> Project {
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
+        label_spans: Vec::new(),
     };
 
     let rivers = Layer {
@@ -62,6 +64,7 @@ pub fn demo_project() -> Project {
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
+        label_spans: Vec::new(),
     };
 
     let cities = Layer {
@@ -79,6 +82,7 @@ pub fn demo_project() -> Project {
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
+        label_spans: Vec::new(),
     };
 
     Project {
