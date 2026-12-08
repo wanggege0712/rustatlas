@@ -56,6 +56,9 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
         .collect();
     elements.sort_by_key(|e| e.z);
 
+    // 页面外框先画：它是最底层，地图与文字都压在上面。
+    draw_page_border(c, w_mm as f32, h_mm as f32, input.page.border);
+
     let mut stats = ComposeStats::default();
 
     // 图例与比例尺跟随页面主地图框的图层，否则它们会按"所有图层"算，
@@ -182,6 +185,74 @@ fn draw_map_frame(
         c.pop_clip();
     }
     drawn
+}
+
+/// 页面外框。
+///
+/// 锯齿沿四条边画成三角波 —— 目标图那种图册边框就是这个做法，
+/// 用折线拼，不依赖任何位图。
+fn draw_page_border(c: &mut dyn Canvas, w_mm: f32, h_mm: f32, style: atlas_core::PageBorder) {
+    use atlas_core::PageBorder;
+    if style == PageBorder::None {
+        return;
+    }
+    let k = c.px_per_mm();
+    let inset = 4.0 * k;
+    let w = w_mm * k;
+    let h = h_mm * k;
+    let outer = RectPx::new(inset, inset, w - 2.0 * inset, h - 2.0 * inset);
+    const INK: Rgba = Rgba::rgb(0x3A, 0x40, 0x48);
+
+    match style {
+        PageBorder::None => {}
+        PageBorder::Rule => {
+            c.stroke_rect(outer, INK, 0.9 * k);
+            c.stroke_rect(outer.shrink(1.8 * k), INK, 0.4 * k);
+        }
+        PageBorder::Zigzag => {
+            c.stroke_rect(outer, INK, 1.0 * k);
+            let amp = 2.4 * k;
+            let step = 8.5 * k;
+            let band = outer.shrink(0.4 * k);
+            let (x0, y0) = (band.x, band.y);
+            let (x1, y1) = (band.x + band.w, band.y + band.h);
+            // 法线一律朝页面外：齿向外凸，像邮票齿，而不是内外摆动的波浪。
+            zigzag_edge(c, [x0, y0], [x1, y0], [0.0, -1.0], amp, step, INK, 0.8 * k);
+            zigzag_edge(c, [x1, y0], [x1, y1], [1.0, 0.0], amp, step, INK, 0.8 * k);
+            zigzag_edge(c, [x1, y1], [x0, y1], [0.0, 1.0], amp, step, INK, 0.8 * k);
+            zigzag_edge(c, [x0, y1], [x0, y0], [-1.0, 0.0], amp, step, INK, 0.8 * k);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn zigzag_edge(
+    c: &mut dyn Canvas,
+    from: [f32; 2],
+    to: [f32; 2],
+    normal: [f32; 2],
+    amp: f32,
+    step: f32,
+    color: Rgba,
+    width: f32,
+) {
+    let len = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
+    let n = (len / step).round().max(1.0) as usize;
+    let mut pts: Vec<[f32; 2]> = Vec::with_capacity(n + 2);
+    pts.push(from);
+    for i in 1..n {
+        let t = i as f32 / n as f32;
+        let base = [
+            from[0] + (to[0] - from[0]) * t,
+            from[1] + (to[1] - from[1]) * t,
+        ];
+        // 0 / 1 交替：从基线上凸出去再回来，形成一连串三角齿。
+        // 用 ±1 会变成内外摆动的波浪，视觉上完全不是图册边框的样子。
+        let s = if i % 2 == 1 { 1.0 } else { 0.0 };
+        pts.push([base[0] + normal[0] * amp * s, base[1] + normal[1] * amp * s]);
+    }
+    pts.push(to);
+    c.stroke_line(&pts, color, width);
 }
 
 /// 把影像铺进地图框。

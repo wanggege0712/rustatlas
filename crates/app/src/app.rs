@@ -89,6 +89,15 @@ impl RustAtlas {
             }
         }
 
+        // 页面边框（无头验证用）：RUSTATLAS_BORDER=zigzag|rule
+        if let Ok(v) = std::env::var("RUSTATLAS_BORDER") {
+            state.project.page.border = match v.to_ascii_lowercase().as_str() {
+                "zigzag" => atlas_core::PageBorder::Zigzag,
+                "rule" => atlas_core::PageBorder::Rule,
+                _ => atlas_core::PageBorder::None,
+            };
+        }
+
         // 图例列数（无头验证用）：RUSTATLAS_LEGEND_COLS=2
         if let Ok(v) = std::env::var("RUSTATLAS_LEGEND_COLS")
             && let Ok(n) = v.parse::<u8>()

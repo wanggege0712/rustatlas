@@ -443,6 +443,17 @@ pub enum Orientation {
     Landscape,
 }
 
+/// 页面外框。地图册成品普遍带一圈装饰边，纯白页面显得像草稿。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageBorder {
+    #[default]
+    None,
+    /// 双细线：克制，适合大部分正式出图
+    Rule,
+    /// 锯齿纹：图册常见的装饰边
+    Zigzag,
+}
+
 #[derive(Clone, Debug)]
 pub struct PageSetup {
     pub width_mm: f64,
@@ -450,6 +461,7 @@ pub struct PageSetup {
     pub orientation: Orientation,
     pub margin_mm: f64,
     pub dpi: u16,
+    pub border: PageBorder,
 }
 
 impl Default for PageSetup {
@@ -459,6 +471,7 @@ impl Default for PageSetup {
             height_mm: 297.0,
             orientation: Orientation::Portrait,
             margin_mm: 12.0,
+            border: PageBorder::None,
             dpi: 300,
         }
     }

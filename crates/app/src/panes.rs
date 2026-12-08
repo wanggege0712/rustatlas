@@ -1324,6 +1324,34 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
 
     ui.label(RichText::new("页面").size(10.5).color(TEXT_WEAK));
     ui.horizontal(|ui| {
+        ui.label(RichText::new("边框").size(9.5).color(TEXT_FAINT));
+        let label = match state.project.page.border {
+            atlas_core::PageBorder::None => "无",
+            atlas_core::PageBorder::Rule => "双线",
+            atlas_core::PageBorder::Zigzag => "锯齿",
+        };
+        egui::ComboBox::from_id_salt("page_border")
+            .selected_text(label)
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut state.project.page.border,
+                    atlas_core::PageBorder::None,
+                    "无",
+                );
+                ui.selectable_value(
+                    &mut state.project.page.border,
+                    atlas_core::PageBorder::Rule,
+                    "双线",
+                );
+                ui.selectable_value(
+                    &mut state.project.page.border,
+                    atlas_core::PageBorder::Zigzag,
+                    "锯齿",
+                );
+            });
+    });
+    ui.horizontal(|ui| {
         ui.label(
             RichText::new(format!(
                 "{:.0} × {:.0} mm",
