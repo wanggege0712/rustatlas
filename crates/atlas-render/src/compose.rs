@@ -337,6 +337,14 @@ fn classes_in_extent(
     set
 }
 
+/// 图例的一行：文字、符号（带几何类型）、字色、行高。
+type LegendRow = (
+    String,
+    Option<(atlas_core::Symbol, atlas_core::GeometryKind)>,
+    Rgba,
+    f32,
+);
+
 fn draw_legend(
     c: &mut dyn Canvas,
     input: &ComposeInput,
@@ -353,18 +361,21 @@ fn draw_legend(
 
     // 先量后画：两遍测量，避免边画边改高度。
     const MAX_ROWS: usize = 14;
-    let mut rows: Vec<(String, Option<Rgba>, Rgba)> = Vec::new();
+    // 每行连高度一起存下来：`c.measure` 借的是 `&self`，留到绘制阶段再量
+    // 就会和 `&mut self` 的落笔打架。
+    let mut rows: Vec<LegendRow> = Vec::new();
     if let Some(t) = &l.title {
-        rows.push((t.clone(), None, TEXT));
+        let h = c.measure(t, title_size).1 * 1.35;
+        rows.push((t.clone(), None, TEXT, h));
     }
     let mut omitted = 0usize;
     for layer in &input.project.layers {
         if !layer.visible || focus.is_some_and(|f| f != layer.id) {
             continue;
         }
-        let is_point = layer.kind == atlas_core::GeometryKind::Point;
-        let is_line = layer.kind == atlas_core::GeometryKind::Line;
-        rows.push((layer.name.clone(), None, TEXT));
+        let kind = layer.kind;
+        let h = c.measure(&layer.name, size).1 * 1.35;
+        rows.push((layer.name.clone(), None, TEXT, h));
         // 只列本页地图框里真出现的类别；数据集缺失或范围未知时退回全量。
         let items = layer.legend_items();
         let visible: Option<Vec<_>> = extent.and_then(|ext| {
@@ -387,49 +398,122 @@ fn draw_legend(
                 omitted += 1;
                 continue;
             }
-            let sw = if is_line {
-                it.symbol.stroke
-            } else {
-                it.symbol.fill
-            };
-            let _ = is_point;
-            rows.push((format!("  {}", it.label), Some(sw), TEXT));
+            let sw = (it.symbol, kind);
+            let text = format!("  {}", it.label);
+            let h = c.measure(&text, size).1 * 1.35;
+            rows.push((text, Some(sw), TEXT, h));
+        }
+    }
+    if omitted > 0 {
+        let text = format!("  … 其余 {omitted} 项");
+        let h = c.measure(&text, size).1 * 1.35;
+        rows.push((text, None, TEXT, h));
+    }
+
+    // 按「图层」分块：一个图层的名字和它的类别必须待在同一列，
+    // 否则两列排版会把图层的标题留在左列底部、类别跑到右列顶部。
+    let mut blocks: Vec<Vec<LegendRow>> = Vec::new();
+    for row in rows {
+        let starts_block = row.1.is_none();
+        if starts_block || blocks.is_empty() {
+            blocks.push(Vec::new());
+        }
+        blocks.last_mut().expect("block").push(row);
+    }
+    let block_h = |b: &Vec<LegendRow>| -> f32 { b.iter().map(|r| r.3).sum() };
+
+    let cols = usize::from(l.columns.clamp(1, 4));
+    let total: f32 = blocks.iter().map(block_h).sum();
+    let mut columns: Vec<Vec<Vec<LegendRow>>> = vec![Vec::new()];
+    if cols <= 1 || blocks.len() <= 1 {
+        columns[0] = blocks;
+    } else {
+        // 贪心：填到平均高度就换列，块不拆开。
+        let target = total / cols as f32;
+        let mut cur = 0.0f32;
+        for b in blocks {
+            let bh = block_h(&b);
+            let last_filled = !columns.last().map(|c| c.is_empty()).unwrap_or(true);
+            if last_filled && cur + bh > target && columns.len() < cols {
+                columns.push(Vec::new());
+                cur = 0.0;
+            }
+            cur += bh;
+            columns.last_mut().expect("col").push(b);
         }
     }
 
-    if omitted > 0 {
-        rows.push((format!("  … 其余 {omitted} 项"), None, TEXT));
-    }
-
-    let mut height = pad;
-    for (text, _, _) in &rows {
-        let (_, h) = c.measure(text, size);
-        height += h * 1.35;
-    }
-    height += pad;
-
-    let box_h = height.min(r.h);
+    let col_h: Vec<f32> = columns
+        .iter()
+        .map(|col| col.iter().map(block_h).sum::<f32>())
+        .collect();
+    let content_h = col_h.iter().cloned().fold(0.0f32, f32::max);
+    let box_h = (content_h + pad * 2.0).min(r.h);
     let rect = RectPx::new(r.x, r.y, r.w, box_h);
     c.fill_rect(rect, Rgba::new(255, 255, 255, 235));
     c.stroke_rect(rect, BORDER, 0.6);
 
-    let mut y = rect.y + pad;
-    for (text, sw, color) in rows {
-        let (_, h) = c.measure(&text, size);
-        if y + h * 1.35 > rect.bottom() - pad * 0.5 {
-            break;
+    let usable_w = rect.w - pad * 2.0;
+    let col_w = usable_w / columns.len() as f32;
+    for (ci, col) in columns.iter().enumerate() {
+        let mut y = rect.y + pad;
+        let col_x = rect.x + pad + ci as f32 * col_w;
+        for block in col {
+            for (text, sw, color, h) in block {
+                let h = *h;
+                if y + h > rect.bottom() - pad * 0.5 {
+                    break;
+                }
+                let mut x = col_x;
+                if let Some((sym, kind)) = sw {
+                    // 图例符号要能对上图上的东西：线画成线、点画成点、
+                    // 面画成框。一律画方块的话，图例里的"线"看起来像一块面。
+                    let sy = y + (h - swatch[1]) * 0.5;
+                    let box_ = RectPx::new(x, sy, swatch[0], swatch[1]);
+                    match kind {
+                        atlas_core::GeometryKind::Line => {
+                            let mid = sy + swatch[1] * 0.5;
+                            c.stroke_line(
+                                &[[x, mid], [x + swatch[0], mid]],
+                                sym.stroke,
+                                (sym.width * k * 0.6).clamp(0.8, swatch[1]),
+                            );
+                        }
+                        atlas_core::GeometryKind::Point => {
+                            c.fill_circle(
+                                [x + swatch[0] * 0.5, sy + swatch[1] * 0.5],
+                                (swatch[1] * 0.45).max(1.5),
+                                sym.fill,
+                            );
+                        }
+                        atlas_core::GeometryKind::Polygon => {
+                            if sym.fill.a > 0 {
+                                c.fill_rect(box_, sym.fill);
+                            }
+                            c.stroke_rect(
+                                box_,
+                                if sym.stroke.a > 0 { sym.stroke } else { BORDER },
+                                0.8,
+                            );
+                        }
+                    }
+                    x += swatch[0] + 2.0 * k;
+                } else {
+                    // 标题行用大一号字，和类别拉开层次。
+                    let ts = if y <= rect.y + pad + 0.5 {
+                        title_size
+                    } else {
+                        size
+                    };
+                    c.text(text, [x, y], ts, *color, Anchor::Start);
+                    y += h;
+                    continue;
+                }
+                c.text(text, [x, y], size, *color, Anchor::Start);
+                y += h;
+            }
         }
-        let mut x = rect.x + pad;
-        if let Some(sw_color) = sw {
-            let sy = y + (h - swatch[1]) * 0.5;
-            c.fill_rect(RectPx::new(x, sy, swatch[0], swatch[1]), sw_color);
-            c.stroke_rect(RectPx::new(x, sy, swatch[0], swatch[1]), BORDER, 0.4);
-            x += swatch[0] + 2.0 * k;
-        }
-        c.text(&text, [x, y], size, color, Anchor::Start);
-        y += h * 1.35;
     }
-    let _ = title_size;
 }
 
 // ------------------------------------------------------------------ 比例尺

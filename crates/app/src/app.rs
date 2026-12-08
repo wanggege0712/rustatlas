@@ -89,6 +89,20 @@ impl RustAtlas {
             }
         }
 
+        // 图例列数（无头验证用）：RUSTATLAS_LEGEND_COLS=2
+        if let Ok(v) = std::env::var("RUSTATLAS_LEGEND_COLS")
+            && let Ok(n) = v.parse::<u8>()
+        {
+            if state.project.elements.is_empty() {
+                crate::panes::open_layout(&mut state);
+            }
+            for el in state.project.elements.iter_mut() {
+                if let atlas_core::ElementKind::Legend(l) = &mut el.kind {
+                    l.columns = n.clamp(1, 4);
+                }
+            }
+        }
+
         // 让地图框显示全部图层（默认会锁定到当前选中图层）：
         // RUSTATLAS_FOCUS_ALL=1
         if std::env::var("RUSTATLAS_FOCUS_ALL").is_ok() {

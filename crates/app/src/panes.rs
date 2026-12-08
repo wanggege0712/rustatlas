@@ -1335,13 +1335,23 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
     });
 
     if let ElementKind::Legend(l) = &mut el.kind {
-        ui.add(
-            egui::DragValue::new(&mut l.font_size_pt)
-                .speed(0.2)
-                .range(5.0..=16.0)
-                .prefix("字号 ")
-                .suffix(" pt"),
-        );
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::DragValue::new(&mut l.font_size_pt)
+                    .speed(0.2)
+                    .range(5.0..=16.0)
+                    .prefix("字号 ")
+                    .suffix(" pt"),
+            );
+            egui::ComboBox::from_id_salt("legend_cols")
+                .selected_text(format!("{} 列", l.columns))
+                .width(56.0)
+                .show_ui(ui, |ui| {
+                    for n in 1..=4u8 {
+                        ui.selectable_value(&mut l.columns, n, format!("{n} 列"));
+                    }
+                });
+        });
     }
     if let ElementKind::Text(t) = &mut el.kind {
         ui.add(
