@@ -283,7 +283,8 @@ impl RustAtlas {
             "data.add" | "data.add_vector" => self.import_dialog(),
             "export.map" | "export.image" => self.export_png_dialog(),
             "export.pdf" => self.export_pdf_dialog(),
-            "atlas.wizard" | "layout.new" | "project.new_map" | "atlas.series" => {
+            // 页面查询与系列设置都在版式视图的右栏里，按钮只是把视图带过去。
+            "atlas.wizard" | "layout.new" | "project.new_map" | "atlas.series" | "atlas.query" => {
                 crate::panes::open_layout(&mut self.state);
             }
             // 「导出」在地图册功能组里，指的是整本 PDF，不是当前页 PNG。
