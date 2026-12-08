@@ -78,13 +78,22 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 
 ## 运行
 
+**双击 `启动地图册.bat`** 即可（优先用 `target\release`，没有则退回 debug）。
+把任意 `.shp` 拖到 bat 上，就直接用那份数据启动。
+
+命令行：
+
 ```bash
 cargo run --release
 cargo run --release -- "samples/ArcGIS_Resource/ArcGIS Pro批量出图示例数据/面.shp"
 ```
 
 首次编译约 2–4 分钟（wgpu + egui 依赖较多）。地图绘制在 debug 下明显变慢——
-测帧率请用 `--release`。
+测帧率请用 `--release`，`启动地图册.bat` 也会优先挑 release 版。
+
+注意 `cargo` 必须在 PATH 里（Windows 安装时默认加到
+`%USERPROFILE%\.cargo\bin`）；git-bash 里若报 `cargo: command not found`，
+先 `export PATH="$HOME/.cargo/bin:$PATH"`。
 
 开发检查：
 
