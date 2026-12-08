@@ -44,6 +44,9 @@ impl RustAtlas {
 
         // 页面查询（无头验证/截图用）：RUSTATLAS_QUERY="顺序 > 5"
         if let Ok(q) = std::env::var("RUSTATLAS_QUERY") {
+            if state.project.elements.is_empty() {
+                crate::panes::open_layout(&mut state);
+            }
             state.project.series.query = atlas_core::PageQuery::Expression(q);
             state.rebuild_pages();
         }

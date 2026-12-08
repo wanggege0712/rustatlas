@@ -89,17 +89,24 @@ pub fn build_index(ds: &VectorLayer, series: &MapSeries) -> PageIndex {
         });
     }
 
+    let pages: Vec<PageEntry> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(n, (feature, label))| PageEntry {
+            feature,
+            key: label.clone(),
+            label,
+            page_no: n as u32 + 1,
+        })
+        .collect();
+
+    // 一页都没有多半是查询条件太严：说清楚，别让人以为软件坏了。
+    if pages.is_empty() && warning.is_none() && !matches!(series.query, PageQuery::All) {
+        warning = Some("没有要素满足查询条件".to_string());
+    }
+
     PageIndex {
-        pages: rows
-            .into_iter()
-            .enumerate()
-            .map(|(n, (feature, label))| PageEntry {
-                feature,
-                key: label.clone(),
-                label,
-                page_no: n as u32 + 1,
-            })
-            .collect(),
+        pages,
         warning,
         source_rev: 0,
         hash: 0,
