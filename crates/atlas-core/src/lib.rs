@@ -5,6 +5,7 @@
 
 pub mod expr;
 pub mod font;
+pub mod palette;
 pub mod series;
 pub mod vector;
 

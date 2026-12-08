@@ -993,6 +993,7 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
     }
 
     if !is_single {
+        palette_picker(ui, state, pos);
         // 分类着色的点图层同样要能挂标注 —— 这恰恰是最常见的组合。
         label_field_picker(ui, state, id, pos, is_point);
         return;
@@ -1060,6 +1061,44 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
     });
 
     label_field_picker(ui, state, id, pos, is_point);
+}
+
+/// 配色预设：整体换掉当前的分类/分级配色。
+///
+/// 逐档手调在档数一多就不现实，手调出来的相邻档也常常明度太近、打印分不清。
+fn palette_picker(ui: &mut Ui, state: &mut AppState, pos: usize) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("色板").size(9.5).color(TEXT_FAINT));
+        for p in atlas_core::palette::PALETTES {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 11.0), egui::Sense::click());
+            let painter = ui.painter();
+            let n = p.colors.len().max(1) as f32;
+            for (i, c) in p.colors.iter().enumerate() {
+                let x0 = rect.left() + rect.width() * i as f32 / n;
+                let x1 = rect.left() + rect.width() * (i + 1) as f32 / n;
+                painter.rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(x0, rect.top()),
+                        egui::pos2(x1, rect.bottom()),
+                    ),
+                    0,
+                    to_color32(*c),
+                );
+            }
+            // 描一圈淡边：石灰、水系这类浅色色条在白底上会看不见边界，
+            // 六个色条看起来像只有四个。
+            painter.rect_stroke(
+                rect,
+                0,
+                egui::Stroke::new(0.5, to_color32(atlas_core::Rgba::rgb(0xA8, 0xA8, 0xA4))),
+                egui::StrokeKind::Inside,
+            );
+            if resp.clicked() {
+                atlas_core::palette::apply(&mut state.project.layers[pos].symbology, p);
+            }
+            resp.on_hover_text(p.name);
+        }
+    });
 }
 
 /// 点图层的标注字段选择。

@@ -89,6 +89,16 @@ impl RustAtlas {
             }
         }
 
+        // 配色预设（无头验证用）：RUSTATLAS_PALETTE=植被|大地|水系|石灰|青灰|分类
+        if let Some(p) = std::env::var("RUSTATLAS_PALETTE")
+            .ok()
+            .and_then(|name| atlas_core::palette::find(&name))
+        {
+            for layer in &mut state.project.layers {
+                atlas_core::palette::apply(&mut layer.symbology, p);
+            }
+        }
+
         // 页面边框（无头验证用）：RUSTATLAS_BORDER=zigzag|rule
         if let Ok(v) = std::env::var("RUSTATLAS_BORDER") {
             state.project.page.border = match v.to_ascii_lowercase().as_str() {

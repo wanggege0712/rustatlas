@@ -361,22 +361,12 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
         }
     }
 
-    // 低饱和但彼此可辨：八张图叠在一起时仍能一眼分开。
-    const PALETTE: [Rgba; 10] = [
-        Rgba::rgb(0xA8, 0xC8, 0xE0),
-        Rgba::rgb(0xE8, 0xC4, 0x96),
-        Rgba::rgb(0xB4, 0xD2, 0xB0),
-        Rgba::rgb(0xE0, 0xAE, 0xB8),
-        Rgba::rgb(0xD2, 0xCB, 0xA0),
-        Rgba::rgb(0x9E, 0xC0, 0xD8),
-        Rgba::rgb(0xE4, 0xB8, 0x92),
-        Rgba::rgb(0xCB, 0xC2, 0x96),
-        Rgba::rgb(0xAE, 0xC2, 0xBE),
-        Rgba::rgb(0xDB, 0xBB, 0xB0),
-    ];
+    // 默认分类色直接用核心色板 —— 这里原本自己存了一份十色表，
+    // 和 palette::CATEGORICAL 各调各的，改一处另一处就不一致。
+    let palette = atlas_core::palette::CATEGORICAL;
 
     if ds.kind == atlas_core::GeometryKind::Polygon
-        && ds.features.len() <= PALETTE.len()
+        && ds.features.len() <= palette.len()
         && let Some(field) = ds.fields.iter().find(|f| {
             matches!(
                 f.ty,
@@ -384,7 +374,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
             )
         })
     {
-        let values = ds.unique_values(&field.name, PALETTE.len());
+        let values = ds.unique_values(&field.name, palette.len());
         if values.len() > 1 {
             let classes = values
                 .iter()
@@ -393,7 +383,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                     value: v.clone(),
                     label: v.clone(),
                     symbol: Symbol {
-                        fill: PALETTE[i % PALETTE.len()],
+                        fill: palette[i % palette.len()],
                         stroke: Rgba::rgb(0x5A, 0x64, 0x70),
                         width: 1.0,
                         radius: 0.0,
