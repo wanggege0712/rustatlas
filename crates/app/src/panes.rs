@@ -782,9 +782,10 @@ pub fn open_layout(state: &mut AppState) {
     }
     state.layout.selected = state.project.elements.first().map(|e| e.id);
     // 有选中图层时直接进入"一要素一页"模式，地图框改为围要素展开。
-    let had_series = state.project.series.enabled;
     state.ensure_series();
-    if !had_series
+    // 系列启用后，新建的布局一律让地图框跟着页面要素走；否则会退回整层范围，
+    // 8 页长得一模一样。
+    if state.project.series.enabled
         && let Some(el) = state.project.elements.first_mut()
         && let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
     {
