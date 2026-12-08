@@ -82,7 +82,9 @@ pub fn demo_project() -> Project {
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
-        label_spans: Vec::new(),
+        // 旧版 label_points 硬编码找 "name" 字段；改成读 label_spans 后，
+        // 这里必须显式声明，否则世界城市的注记会静默消失。
+        label_spans: vec![atlas_core::TextSpan::Expr("name".to_owned())],
     };
 
     Project {

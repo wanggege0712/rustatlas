@@ -307,11 +307,8 @@ impl AppState {
     }
 }
 
-/// 新图层的默认符号化：
-/// - 面且要素不多、有整型/文本字段 → 按该字段分类，图例才有信息量
-/// - 其余 → 单符号
-/// `RUSTATLAS_STYLE=1` 时把符号调成高后果区出图的样子：
-/// 管线橙色粗线、范围面红色粗虚线、点标注名称。用来对照 ArcGIS 的成品版面。
+/// `RUSTATLAS_STYLE=1` 时把符号调成高后果区出图的样子（管线橙色粗线、
+/// 范围面红色粗虚线、点标注名称），用来对照 ArcGIS 的成品版面。
 fn demo_style() -> bool {
     std::env::var("RUSTATLAS_STYLE").is_ok()
 }
@@ -333,6 +330,9 @@ fn demo_labels(ds: &VectorLayer) -> Vec<atlas_core::TextSpan> {
     }
 }
 
+/// 新图层的默认符号化：
+/// - 面且要素不多、有整型/文本字段 → 按该字段分类，图例才有信息量
+/// - 其余 → 单符号
 fn default_symbology(ds: &VectorLayer) -> Symbology {
     // 演示样式排在最前：它要压过下面的分色逻辑，否则多边形永远走调色板。
     if demo_style() {
