@@ -1,0 +1,291 @@
+//! 版式视图：页面画布 + 元素拖拽。
+//!
+//! 渲染走 `atlas_render::compose`，和导出 PNG/PDF 是同一段代码；
+//! 这里只负责把 mm 变成屏幕点、处理选择与拖拽。
+
+use atlas_core::{ElementId, ElementKind, RectMm};
+use atlas_render::compose::{ComposeInput, compose};
+use atlas_ui::fonts::icon_font;
+use atlas_ui::icons;
+use atlas_ui::{ACCENT, BORDER, CANVAS_BG, HOVER, TEXT_FAINT, TEXT_WEAK};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+
+use crate::egui_canvas::EguiCanvas;
+use crate::state::AppState;
+
+/// 96 dpi 下 1 mm 等于多少屏幕点。
+pub const PX_PER_MM_100: f32 = 96.0 / 25.4;
+
+#[derive(Default)]
+pub struct LayoutState {
+    pub selected: Option<ElementId>,
+    pub zoom: f32,
+    pub show_grid: bool,
+}
+
+impl LayoutState {
+    pub fn new() -> Self {
+        Self {
+            selected: None,
+            zoom: 1.0,
+            show_grid: false,
+        }
+    }
+}
+
+pub struct PageGeom {
+    pub origin: Pos2,
+    pub px_per_mm: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl PageGeom {
+    pub fn rect(&self) -> Rect {
+        Rect::from_min_size(self.origin, Vec2::new(self.w, self.h))
+    }
+
+    pub fn to_screen(&self, r: &RectMm) -> Rect {
+        Rect::from_min_size(
+            self.origin + Vec2::new(r.x as f32 * self.px_per_mm, r.y as f32 * self.px_per_mm),
+            Vec2::new(r.w as f32 * self.px_per_mm, r.h as f32 * self.px_per_mm),
+        )
+    }
+}
+
+pub fn show(ui: &mut Ui, state: &mut AppState) {
+    let rect = ui.available_rect_before_wrap();
+    ui.allocate_rect(rect, Sense::click());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, CANVAS_BG);
+
+    let geom = page_geom(state, rect);
+    // 页面阴影 + 纸张
+    painter.rect_filled(
+        geom.rect().translate(Vec2::new(2.0, 3.0)),
+        0.0,
+        Color32::from_black_alpha(20),
+    );
+
+    {
+        let input = ComposeInput {
+            page: &state.project.page,
+            project: &state.project,
+            datasets: &state.datasets,
+            page_no: 1,
+            page_count: 1,
+            atlas_name: &state.project.meta.title,
+            page_name: Some(&state.doc().title),
+            guides: true,
+        };
+        let mut canvas = EguiCanvas::new(&painter, geom.origin, geom.px_per_mm, (geom.w, geom.h));
+        compose(&input, &mut canvas);
+    }
+
+    if state.layout.show_grid {
+        draw_grid(&painter, &geom);
+    }
+
+    element_interaction(ui, state, &geom);
+    draw_selection(&painter, state, &geom);
+    toolbar(ui, state, rect);
+    footer_hint(&painter, state, rect, &geom);
+}
+
+fn page_geom(state: &AppState, rect: Rect) -> PageGeom {
+    let (pw_mm, ph_mm) = state.project.page.size_mm();
+    let pad = 64.0_f32;
+    let fit = ((rect.width() - pad) / (pw_mm as f32 * PX_PER_MM_100))
+        .min((rect.height() - pad) / (ph_mm as f32 * PX_PER_MM_100))
+        .max(0.08);
+    let zoom = fit * state.layout.zoom.max(0.05);
+    let px_per_mm = PX_PER_MM_100 * zoom;
+    let w = pw_mm as f32 * px_per_mm;
+    let h = ph_mm as f32 * px_per_mm;
+    PageGeom {
+        origin: Pos2::new(rect.center().x - w * 0.5, rect.center().y - h * 0.5),
+        px_per_mm,
+        w,
+        h,
+    }
+}
+
+fn draw_grid(painter: &egui::Painter, geom: &PageGeom) {
+    let step_mm = 10.0;
+    let step = step_mm * geom.px_per_mm;
+    let r = geom.rect();
+    let stroke = Stroke::new(0.5, Color32::from_rgba_unmultiplied(0x1A, 0x6F, 0xD4, 28));
+    let mut x = r.min.x + step;
+    while x < r.max.x {
+        painter.line_segment([Pos2::new(x, r.min.y), Pos2::new(x, r.max.y)], stroke);
+        x += step;
+    }
+    let mut y = r.min.y + step;
+    while y < r.max.y {
+        painter.line_segment([Pos2::new(r.min.x, y), Pos2::new(r.max.x, y)], stroke);
+        y += step;
+    }
+}
+
+/// 吸附到 0.5 mm。
+fn snap(v: f64) -> f64 {
+    (v * 2.0).round() / 2.0
+}
+
+fn element_interaction(ui: &mut Ui, state: &mut AppState, geom: &PageGeom) {
+    let ids: Vec<ElementId> = state.project.elements.iter().map(|e| e.id).collect();
+    let mut clicked_any = false;
+
+    for (i, id) in ids.iter().enumerate() {
+        let Some(el) = state.project.elements.iter().find(|e| e.id == *id) else {
+            continue;
+        };
+        if !el.visible {
+            continue;
+        }
+        let r = geom.to_screen(&el.rect);
+        let id_resp = ui.scope_id().with(("element", id));
+        let resp = ui.interact(r, id_resp, Sense::click_and_drag());
+
+        if resp.clicked() || resp.drag_started() {
+            state.layout.selected = Some(*id);
+            clicked_any = true;
+        }
+        if resp.dragged()
+            && let Some(el) = state.project.elements.iter_mut().find(|e| e.id == *id)
+            && !el.locked
+        {
+            let d = resp.drag_delta();
+            el.rect.x = snap(el.rect.x + f64::from(d.x / geom.px_per_mm));
+            el.rect.y = snap(el.rect.y + f64::from(d.y / geom.px_per_mm));
+        }
+
+        // 右下角缩放手柄
+        let handle = Rect::from_min_size(r.max - Vec2::splat(8.0), Vec2::splat(10.0));
+        let hresp = ui.interact(handle, ui.scope_id().with(("handle", i)), Sense::drag());
+        if hresp.dragged()
+            && let Some(el) = state.project.elements.iter_mut().find(|e| e.id == *id)
+            && !el.locked
+        {
+            let d = hresp.drag_delta();
+            el.rect.w = snap((el.rect.w + f64::from(d.x / geom.px_per_mm)).max(5.0));
+            el.rect.h = snap((el.rect.h + f64::from(d.y / geom.px_per_mm)).max(5.0));
+        }
+    }
+
+    if !clicked_any && ui.input(|i| i.pointer.primary_clicked()) {
+        state.layout.selected = None;
+    }
+}
+
+fn draw_selection(painter: &egui::Painter, state: &AppState, geom: &PageGeom) {
+    let Some(id) = state.layout.selected else {
+        return;
+    };
+    let Some(el) = state.project.elements.iter().find(|e| e.id == id) else {
+        return;
+    };
+    let r = geom.to_screen(&el.rect);
+    painter.rect_stroke(r, 0.0, Stroke::new(1.2, ACCENT), egui::StrokeKind::Outside);
+    painter.rect_filled(
+        Rect::from_min_size(r.max - Vec2::splat(4.0), Vec2::splat(8.0)),
+        1.0,
+        ACCENT,
+    );
+    if !el.locked {
+        painter.text(
+            r.min - Vec2::new(0.0, 4.0),
+            Align2::LEFT_BOTTOM,
+            &el.name,
+            FontId::proportional(9.5),
+            ACCENT,
+        );
+    }
+}
+
+fn toolbar(ui: &mut Ui, state: &mut AppState, rect: Rect) {
+    let bar = Rect::from_min_size(rect.min + Vec2::new(12.0, 10.0), Vec2::new(232.0, 26.0));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(bar)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
+    if icon_btn(&mut child, icons::ZOOM_OUT, "缩小") {
+        state.layout.zoom = (state.layout.zoom / 1.2).max(0.2);
+    }
+    child.label(
+        egui::RichText::new(format!("{:.0}%", state.layout.zoom * 100.0))
+            .size(10.0)
+            .color(TEXT_WEAK),
+    );
+    if icon_btn(&mut child, icons::ZOOM_IN, "放大") {
+        state.layout.zoom = (state.layout.zoom * 1.2).min(6.0);
+    }
+    if icon_btn(&mut child, icons::ARROWS_OUT, "适应页面") {
+        state.layout.zoom = 1.0;
+    }
+    if icon_btn(&mut child, icons::GRID_FOUR, "网格") {
+        state.layout.show_grid = !state.layout.show_grid;
+    }
+    let has_sel = state.layout.selected.is_some();
+    if icon_btn(&mut child, icons::X, "删除选中元素")
+        && let Some(id) = state.layout.selected
+    {
+        state.project.elements.retain(|e| e.id != id);
+        state.layout.selected = None;
+    }
+    let _ = has_sel;
+}
+
+fn icon_btn(ui: &mut Ui, icon: &str, tip: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(r, 3.0, HOVER);
+        p.rect_stroke(r, 3.0, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+    }
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        icon_font(12.0),
+        TEXT_WEAK,
+    );
+    resp.on_hover_text(tip).clicked()
+}
+
+fn footer_hint(painter: &egui::Painter, state: &AppState, rect: Rect, geom: &PageGeom) {
+    let (pw, ph) = state.project.page.size_mm();
+    let text = format!(
+        "{pw:.0} × {ph:.0} mm · {:.0} dpi · 拖动移动，右下角缩放，Delete 删除",
+        state.project.page.dpi
+    );
+    painter.text(
+        Pos2::new(rect.max.x - 12.0, rect.max.y - 8.0),
+        Align2::RIGHT_BOTTOM,
+        text,
+        FontId::proportional(9.5),
+        TEXT_FAINT,
+    );
+    // 页面尺寸角标
+    painter.text(
+        geom.rect().min + Vec2::new(0.0, -4.0),
+        Align2::LEFT_BOTTOM,
+        format!("{} × {}", pw.round(), ph.round()),
+        FontId::proportional(9.0),
+        TEXT_FAINT,
+    );
+}
+
+/// 属性面板里用：元素类型名。
+pub fn kind_label(k: &ElementKind) -> &'static str {
+    match k {
+        ElementKind::MapFrame(_) => "地图框",
+        ElementKind::Legend(_) => "图例",
+        ElementKind::Text(_) => "文本",
+        ElementKind::ScaleBar => "比例尺",
+        ElementKind::NorthArrow => "指北针",
+        ElementKind::Overview => "定位指示器",
+    }
+}

@@ -37,6 +37,11 @@ impl RustAtlas {
             }
         }
 
+        // 截图/回归时直接进版式视图，省掉一次点击。
+        if std::env::var("RUSTATLAS_LAYOUT").is_ok() {
+            crate::panes::open_layout(&mut state);
+        }
+
         Self {
             state,
             last_central: egui::Vec2::new(1200.0, 700.0),
@@ -219,7 +224,7 @@ impl RustAtlas {
             });
         match self.state.doc().kind {
             DocKind::Map => crate::canvas::show(ui, &mut self.state),
-            DocKind::Layout => crate::panes::layout_placeholder(ui, &mut self.state),
+            DocKind::Layout => crate::layout::show(ui, &mut self.state),
         }
     }
 }

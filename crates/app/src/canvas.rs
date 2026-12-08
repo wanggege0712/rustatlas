@@ -4,8 +4,8 @@
 //! Web Mercator → 屏幕。内置示例数据和 Shapefile 走同一段代码，
 //! 所以换数据源不会改变观感。
 
+use atlas_core::vector::{Feature, Geom, VectorLayer};
 use atlas_core::{GeometryKind, Layer, Rgba, Symbol, Symbology};
-use atlas_io::{Feature, Geom, VectorLayer};
 use atlas_render::{ScreenRect, View, project, unproject};
 use atlas_ui::fonts::icon_font;
 use atlas_ui::icons;

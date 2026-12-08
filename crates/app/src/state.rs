@@ -4,8 +4,9 @@ use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 
+use atlas_core::vector::VectorLayer;
 use atlas_core::{BBox, Layer, LayerId, Project, Rgba, SourceRef, Symbol, Symbology};
-use atlas_io::{VectorLayer, read_shapefile};
+use atlas_io::read_shapefile;
 use atlas_render::project;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,6 +108,7 @@ pub struct AppState {
     pub datasets: HashMap<LayerId, Arc<VectorLayer>>,
     pub next_layer_id: LayerId,
     pub last_aspect: f64,
+    pub layout: crate::layout::LayoutState,
     pub frame_times: VecDeque<f32>,
 }
 
@@ -147,6 +149,7 @@ impl AppState {
             datasets,
             next_layer_id: 10,
             last_aspect: 1.6,
+            layout: crate::layout::LayoutState::new(),
             frame_times: VecDeque::with_capacity(64),
             project,
         }
@@ -238,7 +241,7 @@ impl AppState {
             ds.kind.label(),
             ds.fields.len(),
             if ds.crs_wkt.is_some() {
-                format!("，CRS {}", ds.crs.name())
+                format!("，CRS {}", ds.crs_name)
             } else {
                 "，无 .prj（按经纬度处理）".to_string()
             }
@@ -288,10 +291,12 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
 
     if ds.kind == atlas_core::GeometryKind::Polygon
         && ds.features.len() <= PALETTE.len()
-        && let Some(field) = ds
-            .fields
-            .iter()
-            .find(|f| matches!(f.ty, atlas_io::FieldType::Int | atlas_io::FieldType::Text))
+        && let Some(field) = ds.fields.iter().find(|f| {
+            matches!(
+                f.ty,
+                atlas_core::vector::FieldType::Int | atlas_core::vector::FieldType::Text
+            )
+        })
     {
         let values = ds.unique_values(&field.name, PALETTE.len());
         if values.len() > 1 {

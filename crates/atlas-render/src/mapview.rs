@@ -1,0 +1,252 @@
+//! 通用地图绘制：把图层数据画到任意 `Canvas` 上。
+//!
+//! 地图视图和版式地图框都走这一个函数。差别只有 view 的 extent 和
+//! `unit_scale`（屏幕 1.0，300 dpi 约 3.1），所以导出不会比预览多出或少掉符号。
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use atlas_core::vector::{Feature, Geom, VectorLayer};
+use atlas_core::{GeometryKind, Layer, LayerId, Rgba, Symbol, Symbology};
+
+use crate::canvas::{Canvas, Rings};
+use crate::{ScreenRect, View, project};
+
+#[derive(Clone, Copy, Debug)]
+pub struct MapOptions {
+    pub ocean: Rgba,
+    pub graticule: Option<Rgba>,
+    pub labels: bool,
+    /// 点半径、线宽、字号的比例。屏幕预览 1.0，300 dpi 约 3.13。
+    pub unit_scale: f32,
+    pub label_color: Rgba,
+}
+
+impl Default for MapOptions {
+    fn default() -> Self {
+        Self {
+            ocean: Rgba::rgb(0xE8, 0xF0, 0xF8),
+            graticule: Some(Rgba::new(0xD3, 0xDD, 0xE8, 255)),
+            labels: true,
+            unit_scale: 1.0,
+            label_color: Rgba::rgb(0x54, 0x5F, 0x6B),
+        }
+    }
+}
+
+/// 画所有可见图层，返回实际落笔的要素数。
+pub fn draw(
+    c: &mut dyn Canvas,
+    view: &View,
+    layers: &[Layer],
+    datasets: &HashMap<LayerId, Arc<VectorLayer>>,
+    opts: &MapOptions,
+) -> usize {
+    let mut drawn = 0;
+
+    if let Some(g) = opts.graticule {
+        draw_graticule(c, view, g);
+    }
+
+    for layer in layers {
+        if !layer.visible {
+            continue;
+        }
+        let Some(ds) = datasets.get(&layer.id) else {
+            continue;
+        };
+        for f in &ds.features {
+            let st = resolve_style(layer, ds, f, opts.unit_scale);
+            draw_geom(c, view, &f.geom, st, opts.unit_scale);
+            drawn += 1;
+        }
+        if opts.labels && layer.kind == GeometryKind::Point {
+            label_points(c, view, ds, opts);
+        }
+    }
+    drawn
+}
+
+fn draw_graticule(c: &mut dyn Canvas, view: &View, color: Rgba) {
+    let mut lon = -180;
+    while lon <= 180 {
+        let [x, _] = project(f64::from(lon), 0.0);
+        let sx = view.to_screen(x, 0.0)[0];
+        c.stroke_line(
+            &[[sx, view.screen.y], [sx, view.screen.y + view.screen.h]],
+            color,
+            0.6,
+        );
+        lon += 30;
+    }
+    let mut lat = -60;
+    while lat <= 80 {
+        let [_, y] = project(0.0, f64::from(lat));
+        let sy = view.to_screen(0.0, y)[1];
+        c.stroke_line(
+            &[[view.screen.x, sy], [view.screen.x + view.screen.w, sy]],
+            color,
+            0.6,
+        );
+        lat += 30;
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Style {
+    pub fill: Rgba,
+    pub stroke: Rgba,
+    pub width: f32,
+    pub radius: f32,
+}
+
+pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f32) -> Style {
+    let from_symbol = |s: &Symbol| Style {
+        fill: s.fill,
+        stroke: s.stroke,
+        width: (s.width * unit_scale).max(0.35),
+        radius: (s.radius * unit_scale).max(1.2),
+    };
+
+    match &layer.symbology {
+        Symbology::Single(s) => from_symbol(s),
+        Symbology::Categorized { field, classes } => {
+            let key = ds.attr(f, field).map(|v| v.key()).unwrap_or_default();
+            match classes.iter().find(|c| c.value == key) {
+                Some(c) => from_symbol(&c.symbol),
+                None => from_symbol(&classes.first().map(|c| c.symbol).unwrap_or(Symbol {
+                    fill: Rgba::rgb(0xD8, 0xDD, 0xE3),
+                    stroke: Rgba::rgb(0x8A, 0x93, 0x9C),
+                    width: 0.6,
+                    radius: 3.0,
+                })),
+            }
+        }
+        Symbology::Graduated {
+            field,
+            breaks,
+            colors,
+        } => {
+            let v = ds.attr(f, field).and_then(|a| a.as_f64()).unwrap_or(0.0);
+            let fill = bin_color(breaks, colors, v);
+            Style {
+                fill,
+                stroke: Rgba::rgb(0x92, 0x9C, 0xA6),
+                width: 0.5 * unit_scale,
+                radius: if layer.kind == GeometryKind::Point {
+                    (1.5 + (v.max(0.0) / 4.0e7).sqrt() as f32 * 3.2) * unit_scale
+                } else {
+                    0.0
+                },
+            }
+        }
+    }
+}
+
+pub fn bin_color(breaks: &[f64], colors: &[Rgba], v: f64) -> Rgba {
+    if colors.is_empty() {
+        return Rgba::rgb(200, 200, 200);
+    }
+    for (i, c) in colors.iter().enumerate() {
+        let hi = breaks.get(i + 1).copied().unwrap_or(f64::INFINITY);
+        if v <= hi {
+            return *c;
+        }
+    }
+    *colors.last().unwrap_or(&Rgba::rgb(200, 200, 200))
+}
+
+fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale: f32) {
+    match geom {
+        Geom::Polygon(rings) => {
+            let screen: Rings = rings
+                .iter()
+                .map(|ring| {
+                    ring.iter()
+                        .map(|p| {
+                            let [x, y] = project(p[0], p[1]);
+                            view.to_screen(x, y)
+                        })
+                        .collect()
+                })
+                .collect();
+            c.fill_poly(&screen, st.fill);
+            if st.width > 0.0 {
+                c.stroke_poly(&screen, st.stroke, st.width);
+            }
+        }
+        Geom::Line(pts) => {
+            if pts.len() < 2 {
+                return;
+            }
+            let screen: Vec<[f32; 2]> = pts
+                .iter()
+                .map(|p| {
+                    let [x, y] = project(p[0], p[1]);
+                    view.to_screen(x, y)
+                })
+                .collect();
+            c.stroke_line(&screen, st.stroke, st.width.max(0.5 * unit_scale));
+        }
+        Geom::Point(p) => {
+            let [x, y] = project(p[0], p[1]);
+            let c2 = view.to_screen(x, y);
+            c.fill_circle(c2, st.radius, st.fill);
+            c.stroke_circle(c2, st.radius, st.stroke, (0.8 * unit_scale).max(0.4));
+        }
+    }
+}
+
+fn label_points(c: &mut dyn Canvas, view: &View, ds: &VectorLayer, opts: &MapOptions) {
+    let Some(idx) = ds.field_index("name") else {
+        return;
+    };
+    let size = 9.5 * opts.unit_scale;
+    let mut placed: Vec<[f32; 4]> = Vec::new();
+    for f in ds.features.iter().take(40) {
+        let Geom::Point(p) = &f.geom else { continue };
+        let Some(name) = f.attrs.get(idx).map(|v| v.as_str()) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let [x, y] = project(p[0], p[1]);
+        let [sx, sy] = view.to_screen(x, y);
+        let (w, h) = c.measure(&name, size);
+        let box_ = [sx + 4.0 * opts.unit_scale, sy - h * 0.5, w, h];
+        if placed.iter().any(|o| overlaps(o, &box_)) {
+            continue;
+        }
+        placed.push(box_);
+        c.text(
+            &name,
+            [box_[0], box_[1]],
+            size,
+            opts.label_color,
+            crate::canvas::Anchor::Start,
+        );
+    }
+}
+
+fn overlaps(a: &[f32; 4], b: &[f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// 从经纬度包围盒算一个 Web Mercator 视图范围。
+pub fn extent_for_bbox(bbox: &atlas_core::BBox, aspect: f64) -> atlas_core::BBox {
+    let [x0, y0] = project(bbox.min_x, bbox.max_y);
+    let [x1, y1] = project(bbox.max_x, bbox.min_y);
+    atlas_core::BBox::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))
+        .padded(0.04)
+        .fit_aspect(aspect.max(0.05))
+}
+
+/// 由视口尺寸构造 `View`。
+pub fn view_for(extent: atlas_core::BBox, screen: ScreenRect) -> View {
+    let aspect = f64::from(screen.w / screen.h.max(1.0));
+    View {
+        extent: extent.fit_aspect(aspect),
+        screen,
+    }
+}

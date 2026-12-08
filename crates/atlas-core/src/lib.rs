@@ -3,6 +3,8 @@
 //! 这个 crate 刻意不依赖 egui、tiny-skia 或任何 I/O：页面索引、图例求值、表达式
 //! 解析都要能在没有窗口的环境里跑单元测试。
 
+pub mod vector;
+
 pub type LayerId = u64;
 pub type ElementId = u64;
 
@@ -540,6 +542,9 @@ pub struct TextElement {
 pub struct MapFrame {
     pub fit: MapFit,
     pub border: bool,
+    /// 只画这个图层；`None` 表示所有可见图层。
+    /// 地图册的每页地图框最终会用它锁定覆盖层。
+    pub focus: Option<LayerId>,
 }
 
 #[derive(Clone, Debug)]

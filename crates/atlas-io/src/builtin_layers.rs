@@ -6,16 +6,9 @@
 use std::path::PathBuf;
 
 use atlas_core::{BBox, GeometryKind};
-use atlas_render::crs::{Crs, Ellipsoid};
 
 use crate::builtin_world;
-use crate::vector::{AttrValue, Feature, FieldDef, FieldType, Geom, VectorLayer};
-
-fn geographic() -> Crs {
-    Crs::Geographic {
-        ellipsoid: Ellipsoid::WGS84,
-    }
-}
+use atlas_core::vector::{AttrValue, Feature, FieldDef, FieldType, Geom, VectorLayer};
 
 fn finish(
     name: &str,
@@ -33,7 +26,7 @@ fn finish(
         fields,
         features,
         bbox,
-        crs: geographic(),
+        crs_name: "地理坐标系（经纬度）".to_string(),
         crs_wkt: None,
         source: PathBuf::from(format!("builtin://{name}")),
     }

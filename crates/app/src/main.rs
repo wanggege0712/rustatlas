@@ -3,6 +3,8 @@
 mod app;
 mod canvas;
 mod demo;
+mod egui_canvas;
+mod layout;
 mod panes;
 mod state;
 

@@ -5,7 +5,7 @@ use atlas_ui::fonts::icon_font;
 use atlas_ui::icons;
 use atlas_ui::ribbon::{Group, Item};
 use atlas_ui::widgets;
-use atlas_ui::{ACCENT, ACCENT_SOFT, BORDER, CANVAS_BG, HOVER, PANEL, TEXT, TEXT_FAINT, TEXT_WEAK};
+use atlas_ui::{ACCENT, ACCENT_SOFT, BORDER, HOVER, PANEL, TEXT, TEXT_FAINT, TEXT_WEAK};
 use egui::{Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::state::{AppState, DocKind};
@@ -631,6 +631,11 @@ fn browser_panel(ui: &mut Ui, state: &mut AppState) {
 // ------------------------------------------------------------------ 右栏
 
 pub fn right(ui: &mut Ui, state: &mut AppState) {
+    if state.doc().kind == DocKind::Layout {
+        element_properties(ui, state);
+        ui.separator();
+    }
+
     ui.horizontal(|ui| {
         ui.label(RichText::new("工具").size(11.5).color(TEXT_WEAK));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -762,7 +767,240 @@ pub fn open_layout(state: &mut AppState) {
         show_graticule: false,
     });
     state.active_tab = state.tabs.len() - 1;
-    state.push_log("已新建空白布局（版式编辑器 M2 落地）");
+
+    if state.project.elements.is_empty() {
+        state.project.elements = default_layout_elements();
+        // 地图框锁定当前选中的图层：新建布局是为了出这一层，而不是全世界。
+        if let Some(id) = state.selected_layer
+            && let Some(el) = state.project.elements.first_mut()
+            && let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
+        {
+            mf.focus = Some(id);
+        }
+    }
+    state.layout.selected = state.project.elements.first().map(|e| e.id);
+    state.push_log("已新建布局：A4 纵向，含地图框 / 标题 / 图例 / 比例尺 / 指北针");
+}
+
+/// 新建布局时的默认版面。数字都是 mm，基于 A4 纵向与 12 mm 页边距。
+fn default_layout_elements() -> Vec<atlas_core::Element> {
+    use atlas_core::{
+        Element, ElementKind, LegendElement, MapFit, MapFrame, RectMm, Rgba, TextAlign,
+        TextElement, TextSpan,
+    };
+
+    const INK: Rgba = Rgba::rgb(0x1F, 0x23, 0x28);
+    let left = 12.0;
+    let width = 186.0;
+
+    fn text_element(
+        id: atlas_core::ElementId,
+        name: &str,
+        rect: RectMm,
+        size: f32,
+        align: TextAlign,
+        body: &[(&str, bool)],
+    ) -> Element {
+        Element {
+            id,
+            name: name.to_string(),
+            rect,
+            visible: true,
+            locked: false,
+            z: id as i32,
+            kind: ElementKind::Text(TextElement {
+                spans: body
+                    .iter()
+                    .map(|(t, is_expr)| {
+                        if *is_expr {
+                            TextSpan::Expr((*t).to_string())
+                        } else {
+                            TextSpan::Literal((*t).to_string())
+                        }
+                    })
+                    .collect(),
+                font_size_pt: size,
+                bold: true,
+                color: INK,
+                align,
+            }),
+        }
+    }
+
+    vec![
+        Element {
+            id: 1,
+            name: "地图框".to_string(),
+            rect: RectMm::new(left, 32.0, width, 186.0),
+            visible: true,
+            locked: false,
+            z: 0,
+            kind: ElementKind::MapFrame(MapFrame {
+                fit: MapFit::WholeCoverage { margin_pct: 0.02 },
+                border: true,
+                focus: None,
+            }),
+        },
+        text_element(
+            2,
+            "标题",
+            RectMm::new(left, 12.0, width, 14.0),
+            18.0,
+            TextAlign::Center,
+            &[("@atlas_name", true)],
+        ),
+        Element {
+            id: 3,
+            name: "图例".to_string(),
+            rect: RectMm::new(left + 3.0, 224.0, 62.0, 46.0),
+            visible: true,
+            locked: false,
+            z: 2,
+            kind: ElementKind::Legend(LegendElement {
+                title: Some("图例".to_string()),
+                font_size_pt: 8.0,
+                columns: 1,
+            }),
+        },
+        Element {
+            id: 4,
+            name: "比例尺".to_string(),
+            rect: RectMm::new(left + 3.0, 275.0, 62.0, 10.0),
+            visible: true,
+            locked: false,
+            z: 3,
+            kind: ElementKind::ScaleBar,
+        },
+        Element {
+            id: 5,
+            name: "指北针".to_string(),
+            rect: RectMm::new(180.0, 34.0, 14.0, 14.0),
+            visible: true,
+            locked: false,
+            z: 4,
+            kind: ElementKind::NorthArrow,
+        },
+        text_element(
+            6,
+            "页脚",
+            RectMm::new(left, 283.0, width, 8.0),
+            8.0,
+            TextAlign::Center,
+            &[
+                ("第 ", false),
+                ("@page_number", true),
+                (" / ", false),
+                ("@page_count", true),
+                (" 页", false),
+            ],
+        ),
+    ]
+}
+
+// ------------------------------------------------------------------ 元素属性
+
+fn element_properties(ui: &mut Ui, state: &mut AppState) {
+    use atlas_core::ElementKind;
+
+    ui.label(RichText::new("页面").size(10.5).color(TEXT_WEAK));
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!(
+                "{:.0} × {:.0} mm",
+                state.project.page.size_mm().0,
+                state.project.page.size_mm().1
+            ))
+            .size(10.0)
+            .color(TEXT_FAINT),
+        );
+        ui.label(
+            RichText::new(format!("{} dpi", state.project.page.dpi))
+                .size(10.0)
+                .color(TEXT_FAINT),
+        );
+    });
+    ui.add_space(4.0);
+
+    let Some(id) = state.layout.selected else {
+        ui.label(RichText::new("未选中元素").size(10.5).color(TEXT_FAINT));
+        ui.label(
+            RichText::new("在版式里点选元素后可改位置与尺寸")
+                .size(9.5)
+                .color(TEXT_FAINT),
+        );
+        return;
+    };
+    let Some(pos) = state.project.elements.iter().position(|e| e.id == id) else {
+        return;
+    };
+
+    let kind = crate::layout::kind_label(&state.project.elements[pos].kind);
+    let name = state.project.elements[pos].name.clone();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(kind).size(11.0).color(TEXT));
+        ui.label(RichText::new(name).size(9.5).color(TEXT_FAINT));
+    });
+
+    let el = &mut state.project.elements[pos];
+    egui::Grid::new("elem_props")
+        .num_columns(2)
+        .spacing([6.0, 3.0])
+        .show(ui, |ui| {
+            ui.label(RichText::new("X").size(10.0).color(TEXT_FAINT));
+            ui.add(
+                egui::DragValue::new(&mut el.rect.x)
+                    .speed(0.5)
+                    .suffix(" mm"),
+            );
+            ui.end_row();
+            ui.label(RichText::new("Y").size(10.0).color(TEXT_FAINT));
+            ui.add(
+                egui::DragValue::new(&mut el.rect.y)
+                    .speed(0.5)
+                    .suffix(" mm"),
+            );
+            ui.end_row();
+            ui.label(RichText::new("宽").size(10.0).color(TEXT_FAINT));
+            ui.add(
+                egui::DragValue::new(&mut el.rect.w)
+                    .speed(0.5)
+                    .range(5.0..=400.0)
+                    .suffix(" mm"),
+            );
+            ui.end_row();
+            ui.label(RichText::new("高").size(10.0).color(TEXT_FAINT));
+            ui.add(
+                egui::DragValue::new(&mut el.rect.h)
+                    .speed(0.5)
+                    .range(5.0..=400.0)
+                    .suffix(" mm"),
+            );
+            ui.end_row();
+        });
+
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut el.visible, RichText::new("可见").size(10.0));
+        ui.checkbox(&mut el.locked, RichText::new("锁定").size(10.0));
+    });
+
+    if let ElementKind::Legend(l) = &mut el.kind {
+        ui.add(
+            egui::DragValue::new(&mut l.font_size_pt)
+                .speed(0.2)
+                .range(5.0..=16.0)
+                .prefix("字号 ")
+                .suffix(" pt"),
+        );
+    }
+    if let ElementKind::Text(t) = &mut el.kind {
+        ui.add(
+            egui::DragValue::new(&mut t.font_size_pt)
+                .speed(0.5)
+                .range(6.0..=48.0)
+                .prefix("字号 ")
+                .suffix(" pt"),
+        );
+    }
 }
 
 // ------------------------------------------------------------------ 文档 tab
@@ -866,58 +1104,6 @@ pub fn doc_tabs(ui: &mut Ui, state: &mut AppState) {
         Some(i) => state.active_tab = i,
         None => {}
     }
-}
-
-// ------------------------------------------------------------------ 布局占位
-
-pub fn layout_placeholder(ui: &mut Ui, state: &mut AppState) {
-    let rect = ui.available_rect_before_wrap();
-    ui.allocate_rect(rect, Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, CANVAS_BG);
-
-    let page_ratio = 210.0 / 297.0;
-    let avail = rect.shrink(56.0);
-    let (pw, ph) = if avail.width() / avail.height() > page_ratio {
-        (avail.height() * page_ratio, avail.height())
-    } else {
-        (avail.width(), avail.width() / page_ratio)
-    };
-    let page = Rect::from_center_size(rect.center(), Vec2::new(pw, ph));
-    ui.painter().rect_filled(
-        page.translate(Vec2::new(2.0, 3.0)),
-        0.0,
-        Color32::from_black_alpha(18),
-    );
-    ui.painter().rect_filled(page, 0.0, Color32::WHITE);
-    ui.painter().rect_stroke(
-        page,
-        0.0,
-        Stroke::new(1.0, BORDER),
-        egui::StrokeKind::Inside,
-    );
-
-    let inner = page.shrink(24.0);
-    ui.painter().rect_stroke(
-        inner,
-        0.0,
-        Stroke::new(1.0, ACCENT_SOFT),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter().text(
-        page.center() - Vec2::new(0.0, 8.0),
-        Align2::CENTER_CENTER,
-        "版式编辑器（M2）",
-        FontId::proportional(13.0),
-        TEXT_WEAK,
-    );
-    ui.painter().text(
-        page.center() + Vec2::new(0.0, 12.0),
-        Align2::CENTER_CENTER,
-        "页面 210 × 297 mm · 300 dpi · 地图框 / 图例 / 文本 / 指北针",
-        FontId::proportional(10.0),
-        TEXT_FAINT,
-    );
-    let _ = state;
 }
 
 // ------------------------------------------------------------------ 状态栏
