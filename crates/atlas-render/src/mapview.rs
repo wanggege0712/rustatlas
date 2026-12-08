@@ -161,13 +161,10 @@ pub fn bin_color(breaks: &[f64], colors: &[Rgba], v: f64) -> Rgba {
     if colors.is_empty() {
         return Rgba::rgb(200, 200, 200);
     }
-    for (i, c) in colors.iter().enumerate() {
-        let hi = breaks.get(i + 1).copied().unwrap_or(f64::INFINITY);
-        if v <= hi {
-            return *c;
-        }
-    }
-    *colors.last().unwrap_or(&Rgba::rgb(200, 200, 200))
+    // 分箱规则只有 `atlas_core::bin_index` 一份：图例的 key（`binN`）和这里的
+    // 颜色必须落在同一个箱里，否则会出现"图上是第 3 档、图例标成第 2 档"。
+    let i = atlas_core::bin_index(breaks, v).min(colors.len() - 1);
+    colors[i]
 }
 
 fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale: f32) {
