@@ -110,6 +110,8 @@ pub struct AppState {
     pub last_aspect: f64,
     pub layout: crate::layout::LayoutState,
     pub export_request: bool,
+    pub page_index: atlas_core::PageIndex,
+    pub page_cursor: u32,
     pub frame_times: VecDeque<f32>,
 }
 
@@ -152,6 +154,8 @@ impl AppState {
             last_aspect: 1.6,
             layout: crate::layout::LayoutState::new(),
             export_request: false,
+            page_index: atlas_core::PageIndex::default(),
+            page_cursor: 1,
             frame_times: VecDeque::with_capacity(64),
             project,
         }
@@ -335,4 +339,60 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
         width: 0.8,
         radius: 0.0,
     })
+}
+
+impl AppState {
+    /// 当前页（1-based 游标）。
+    pub fn current_page(&self) -> Option<&atlas_core::PageEntry> {
+        let i = self.page_cursor.saturating_sub(1) as usize;
+        self.page_index.pages.get(i)
+    }
+
+    pub fn page_total(&self) -> u32 {
+        self.page_index.pages.len() as u32
+    }
+
+    pub fn coverage_dataset(&self) -> Option<&Arc<VectorLayer>> {
+        self.project
+            .series
+            .coverage
+            .and_then(|id| self.datasets.get(&id))
+    }
+
+    /// 由覆盖层重建页面索引，并把游标收回到有效范围。
+    pub fn rebuild_pages(&mut self) {
+        let series = self.project.series.clone();
+        self.page_index = match series.coverage.and_then(|id| self.datasets.get(&id)) {
+            Some(ds) if series.enabled => atlas_core::series::build_index(ds, &series),
+            _ => atlas_core::PageIndex::default(),
+        };
+        let total = self.page_index.pages.len().max(1) as u32;
+        self.page_cursor = self.page_cursor.clamp(1, total);
+    }
+
+    /// 新建布局时如果还没有系列配置，用当前选中图层当覆盖层。
+    pub fn ensure_series(&mut self) {
+        if self.project.series.enabled {
+            return;
+        }
+        let Some(id) = self.selected_layer else {
+            return;
+        };
+        let Some(ds) = self.datasets.get(&id) else {
+            return;
+        };
+        let name = ds
+            .fields
+            .iter()
+            .find(|f| f.ty == atlas_core::vector::FieldType::Text)
+            .or_else(|| ds.fields.first())
+            .map(|f| f.name.clone())
+            .unwrap_or_default();
+
+        self.project.series.enabled = true;
+        self.project.series.coverage = Some(id);
+        self.project.series.name_field = name;
+        self.rebuild_pages();
+        self.push_log(format!("地图系列已启用：{} 页", self.page_total()));
+    }
 }

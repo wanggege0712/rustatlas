@@ -3,13 +3,13 @@
 //! 预览和导出都调这一个函数，只有 `px_per_mm` 不同（屏幕 ~3.8，300 dpi ~11.8）。
 //! `guides` 只在预览时为真，导出不会带上参考线。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use atlas_core::vector::VectorLayer;
 use atlas_core::{
-    Element, ElementKind, LegendElement, MapFit, MapFrame, Orientation, PageSetup, Project, Rgba,
-    TextAlign, TextElement, TextSpan,
+    Element, ElementKind, LegendElement, MapFit, MapFrame, Orientation, PageEntry, PageSetup,
+    Project, Rgba, TextAlign, TextElement, TextSpan,
 };
 
 use crate::canvas::{Anchor, Canvas, RectPx, pt_to_px};
@@ -26,6 +26,10 @@ pub struct ComposeInput<'a> {
     pub page_name: Option<&'a str>,
     /// 预览时画页边距/出血参考线。
     pub guides: bool,
+    /// 当前页对应的覆盖层要素；`None` 表示单页模式。
+    pub page_entry: Option<&'a PageEntry>,
+    /// 覆盖层所在图层，字段表达式从这里取值。
+    pub coverage: Option<&'a Arc<VectorLayer>>,
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -51,6 +55,8 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
     elements.sort_by_key(|e| e.z);
 
     let mut stats = ComposeStats::default();
+    // 动态图例的数据源：先画过的地图框收集到的类别。
+    let mut used: HashMap<atlas_core::LayerId, HashSet<String>> = HashMap::new();
 
     // 图例与比例尺跟随页面主地图框的图层，否则它们会按"所有图层"算，
     // 和地图框里画的东西对不上。
@@ -68,12 +74,14 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
         let r = RectPx::from_mm(el.rect.x, el.rect.y, el.rect.w, el.rect.h, c.px_per_mm());
         match &el.kind {
             ElementKind::MapFrame(mf) => {
-                if draw_map_frame(c, input, mf, r) > 0 {
-                    stats.features += 1;
+                let d = draw_map_frame(c, input, mf, r);
+                stats.features += d.features;
+                for (k, v) in d.used {
+                    used.entry(k).or_default().extend(v);
                 }
             }
             ElementKind::Text(t) => draw_text(c, input, t, r),
-            ElementKind::Legend(l) => draw_legend(c, input, l, r, page_focus),
+            ElementKind::Legend(l) => draw_legend(c, input, l, r, page_focus, &used),
             ElementKind::ScaleBar => {
                 let info = main_frame.map(|(_, e, w)| (e, w));
                 draw_scale_bar(c, input, r, info);
@@ -116,7 +124,12 @@ fn focus_layers(
     }
 }
 
-fn draw_map_frame(c: &mut dyn Canvas, input: &ComposeInput, mf: &MapFrame, r: RectPx) -> usize {
+fn draw_map_frame(
+    c: &mut dyn Canvas,
+    input: &ComposeInput,
+    mf: &MapFrame,
+    r: RectPx,
+) -> mapview::Drawn {
     c.push_clip(r);
     c.fill_rect(r, Rgba::rgb(0xE8, 0xF0, 0xF8));
 
@@ -132,28 +145,35 @@ fn draw_map_frame(c: &mut dyn Canvas, input: &ComposeInput, mf: &MapFrame, r: Re
         ..MapOptions::default()
     };
     let layers = focus_layers(input, mf.focus);
-    let n = mapview::draw(c, &view, &layers, input.datasets, &opts);
+    let drawn = mapview::draw(c, &view, &layers, input.datasets, &opts);
     c.pop_clip();
 
     if mf.border {
         c.stroke_rect(r, BORDER, (0.4 * unit_scale).max(0.4));
     }
-    n
+    drawn
 }
 
 /// 地图框的范围。M2 还没有页面索引，`FeatureExtent` 先退回整个覆盖层范围。
 fn frame_extent(input: &ComposeInput, mf: &MapFrame, aspect: f64) -> atlas_core::BBox {
     match &mf.fit {
         MapFit::FixedExtent { bbox } => *bbox,
+        MapFit::FeatureExtent { margin_pct } => {
+            // 地图册的正题：每页围着当前要素展开。
+            if let (Some(entry), Some(ds)) = (input.page_entry, input.coverage)
+                && let Some(f) = ds.features.get(entry.feature)
+            {
+                return mapview::extent_for_bbox(&f.bbox.padded(*margin_pct), aspect);
+            }
+            coverage_bbox(input, mf.focus, *margin_pct, aspect)
+        }
         MapFit::FixedScale { center, .. } => {
             let c = center.map_or([0.0, 0.0], |c| c);
             let [x, y] = project(c[0], c[1]);
             let half = 0.5;
             atlas_core::BBox::new(x - half, y - half, x + half, y + half).fit_aspect(aspect)
         }
-        MapFit::WholeCoverage { margin_pct } | MapFit::FeatureExtent { margin_pct } => {
-            coverage_bbox(input, mf.focus, *margin_pct, aspect)
-        }
+        MapFit::WholeCoverage { margin_pct } => coverage_bbox(input, mf.focus, *margin_pct, aspect),
     }
 }
 
@@ -215,8 +235,17 @@ fn eval_expr(expr: &str, input: &ComposeInput) -> String {
         "@page_count" => input.page_count.to_string(),
         "@atlas_name" => input.atlas_name.to_string(),
         "@page_name" => input.page_name.unwrap_or("").to_string(),
-        // 未支持的表达式原样保留，方便在预览里一眼看出没接上。
-        other => format!("[{other}]"),
+        other => {
+            // 覆盖层字段：`[% 名称 %]`
+            if let (Some(entry), Some(ds)) = (input.page_entry, input.coverage)
+                && let Some(idx) = ds.field_index(other)
+                && let Some(f) = ds.features.get(entry.feature)
+            {
+                return f.attrs.get(idx).map(|v| v.as_str()).unwrap_or_default();
+            }
+            // 未支持的表达式原样保留，方便在预览里一眼看出没接上。
+            format!("[{other}]")
+        }
     }
 }
 
@@ -228,6 +257,7 @@ fn draw_legend(
     l: &LegendElement,
     r: RectPx,
     focus: Option<atlas_core::LayerId>,
+    _used: &HashMap<atlas_core::LayerId, HashSet<String>>,
 ) {
     let k = c.px_per_mm();
     let size = pt_to_px(l.font_size_pt, k);
@@ -249,6 +279,8 @@ fn draw_legend(
         let is_point = layer.kind == atlas_core::GeometryKind::Point;
         let is_line = layer.kind == atlas_core::GeometryKind::Line;
         rows.push((layer.name.clone(), None, TEXT));
+        // 注意：这里**没有**按 used 过滤。动态图例（只列本页出现的类别）在 M3 做，
+        // 需要先解决两遍测量；现在强行过滤会出现"图上 6 种颜色、图例 1 条"。
         for it in layer.legend_items() {
             if rows.len() >= MAX_ROWS {
                 omitted += 1;

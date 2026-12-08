@@ -68,15 +68,19 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     );
 
     {
+        let entry = state.current_page();
+        let coverage = state.coverage_dataset();
         let input = ComposeInput {
             page: &state.project.page,
             project: &state.project,
             datasets: &state.datasets,
-            page_no: 1,
-            page_count: 1,
+            page_no: state.page_cursor,
+            page_count: state.page_total().max(1),
             atlas_name: &state.project.meta.title,
-            page_name: Some(&state.doc().title),
+            page_name: entry.map(|e| e.label.as_str()),
             guides: true,
+            page_entry: entry,
+            coverage,
         };
         let mut canvas = EguiCanvas::new(&painter, geom.origin, geom.px_per_mm, (geom.w, geom.h));
         compose(&input, &mut canvas);
@@ -89,6 +93,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     element_interaction(ui, state, &geom);
     draw_selection(&painter, state, &geom);
     toolbar(ui, state, rect);
+    page_nav(ui, state, rect);
     footer_hint(&painter, state, rect, &geom);
 }
 
@@ -239,6 +244,55 @@ fn toolbar(ui: &mut Ui, state: &mut AppState, rect: Rect) {
     if icon_btn(&mut child, icons::EXPORT, "导出 PNG") {
         state.export_request = true;
     }
+}
+
+/// 底部翻页条：8 个要素就是 8 页。
+fn page_nav(ui: &mut Ui, state: &mut AppState, rect: Rect) {
+    let total = state.page_total();
+    if total == 0 {
+        return;
+    }
+    let bar = Rect::from_min_size(
+        Pos2::new(rect.center().x - 96.0, rect.max.y - 34.0),
+        Vec2::new(200.0, 26.0),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(bar)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
+
+    let mut cursor = state.page_cursor;
+    if text_btn(&mut child, "‹", "上一页") {
+        cursor = cursor.saturating_sub(1).max(1);
+    }
+    child.label(
+        egui::RichText::new(format!("{cursor} / {total}"))
+            .size(10.5)
+            .color(TEXT_WEAK),
+    );
+    if text_btn(&mut child, "›", "下一页") {
+        cursor = (cursor + 1).min(total);
+    }
+    state.page_cursor = cursor;
+}
+
+fn text_btn(ui: &mut Ui, label: &str, tip: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(r, 3.0, HOVER);
+        p.rect_stroke(r, 3.0, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+    }
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(15.0),
+        TEXT_WEAK,
+    );
+    resp.on_hover_text(tip).clicked()
 }
 
 fn icon_btn(ui: &mut Ui, icon: &str, tip: &str) -> bool {

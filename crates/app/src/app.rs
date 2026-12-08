@@ -42,17 +42,31 @@ impl RustAtlas {
             crate::panes::open_layout(&mut state);
         }
 
+        // 翻页截图/导出：RUSTATLAS_PAGE=3
+        if let Ok(v) = std::env::var("RUSTATLAS_PAGE")
+            && let Ok(n) = v.parse::<u32>()
+        {
+            state.page_cursor = n.max(1);
+        }
+
         // 无头导出：`RUSTATLAS_EXPORT=out.png rustatlas 面.shp`
         if let Ok(out) = std::env::var("RUSTATLAS_EXPORT") {
             if state.project.elements.is_empty() {
                 crate::panes::open_layout(&mut state);
             }
             let dpi = f32::from(state.project.page.dpi);
+            let page = atlas_render::export::ExportPage {
+                page_no: state.page_cursor,
+                page_count: state.page_total().max(1),
+                page_entry: state.current_page(),
+                coverage: state.coverage_dataset(),
+            };
             match atlas_render::export::export_png(
                 &state.project,
                 &state.datasets,
                 dpi,
                 Path::new(&out),
+                page,
             ) {
                 Ok(r) => eprintln!(
                     "导出 {} · {}×{} px · {} ms",
@@ -126,8 +140,19 @@ impl RustAtlas {
 
     fn export_to(&mut self, path: &Path) {
         let dpi = f32::from(self.state.project.page.dpi);
-        match atlas_render::export::export_png(&self.state.project, &self.state.datasets, dpi, path)
-        {
+        let page = atlas_render::export::ExportPage {
+            page_no: self.state.page_cursor,
+            page_count: self.state.page_total().max(1),
+            page_entry: self.state.current_page(),
+            coverage: self.state.coverage_dataset(),
+        };
+        match atlas_render::export::export_png(
+            &self.state.project,
+            &self.state.datasets,
+            dpi,
+            path,
+            page,
+        ) {
             Ok(r) => {
                 self.state.push_log(format!(
                     "已导出 {} · {}×{} px · {} ms",

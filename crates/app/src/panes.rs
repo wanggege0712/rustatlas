@@ -632,6 +632,8 @@ fn browser_panel(ui: &mut Ui, state: &mut AppState) {
 
 pub fn right(ui: &mut Ui, state: &mut AppState) {
     if state.doc().kind == DocKind::Layout {
+        series_panel(ui, state);
+        ui.separator();
         element_properties(ui, state);
         ui.separator();
     }
@@ -779,6 +781,15 @@ pub fn open_layout(state: &mut AppState) {
         }
     }
     state.layout.selected = state.project.elements.first().map(|e| e.id);
+    // 有选中图层时直接进入"一要素一页"模式，地图框改为围要素展开。
+    let had_series = state.project.series.enabled;
+    state.ensure_series();
+    if !had_series
+        && let Some(el) = state.project.elements.first_mut()
+        && let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
+    {
+        mf.fit = atlas_core::MapFit::FeatureExtent { margin_pct: 0.04 };
+    }
     state.push_log("已新建布局：A4 纵向，含地图框 / 标题 / 图例 / 比例尺 / 指北针");
 }
 
@@ -895,6 +906,84 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
             ],
         ),
     ]
+}
+
+fn series_panel(ui: &mut Ui, state: &mut AppState) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("地图系列").size(10.5).color(TEXT_WEAK));
+        ui.label(
+            RichText::new(format!("{} 页", state.page_total()))
+                .size(10.0)
+                .color(TEXT_FAINT),
+        );
+    });
+
+    let coverage = state.project.series.coverage.and_then(|id| {
+        state
+            .datasets
+            .get(&id)
+            .map(|d| (id, d.name.clone(), d.fields.clone()))
+    });
+
+    let Some((id, name, fields)) = coverage else {
+        ui.label(RichText::new("未设置覆盖层").size(10.0).color(TEXT_FAINT));
+        return;
+    };
+
+    ui.label(
+        RichText::new(format!("覆盖层：{name}"))
+            .size(10.0)
+            .color(TEXT_FAINT),
+    );
+
+    let mut rebuild = false;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("名称").size(10.0).color(TEXT_FAINT));
+        egui::ComboBox::from_id_salt("series_name_field")
+            .selected_text(state.project.series.name_field.clone())
+            .width(120.0)
+            .show_ui(ui, |ui| {
+                for f in &fields {
+                    if ui
+                        .selectable_value(
+                            &mut state.project.series.name_field,
+                            f.name.clone(),
+                            &f.name,
+                        )
+                        .changed()
+                    {
+                        rebuild = true;
+                    }
+                }
+            });
+    });
+
+    ui.horizontal(|ui| {
+        if ui.button(RichText::new("刷新页面").size(10.0)).clicked() {
+            rebuild = true;
+        }
+        if ui.button(RichText::new("上一页").size(10.0)).clicked() {
+            state.page_cursor = state.page_cursor.saturating_sub(1).max(1);
+        }
+        if ui.button(RichText::new("下一页").size(10.0)).clicked() {
+            let total = state.page_total().max(1);
+            state.page_cursor = (state.page_cursor + 1).min(total);
+        }
+    });
+
+    if let Some(entry) = state.current_page() {
+        ui.label(
+            RichText::new(format!("第 {} 页：{}", entry.page_no, entry.label))
+                .size(10.0)
+                .color(TEXT),
+        );
+    }
+    let _ = id;
+
+    if rebuild {
+        state.rebuild_pages();
+        state.push_log(format!("页面已重建：{} 页", state.page_total()));
+    }
 }
 
 // ------------------------------------------------------------------ 元素属性

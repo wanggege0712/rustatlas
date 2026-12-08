@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atlas_core::vector::VectorLayer;
-use atlas_core::{LayerId, Project};
+use atlas_core::{LayerId, PageEntry, Project};
 
 use crate::compose::{ComposeInput, compose};
 use crate::font::TextEngine;
@@ -22,12 +22,22 @@ pub struct ExportReport {
     pub millis: u64,
 }
 
-/// 导出当前版面为 PNG。`dpi` 一般取 `project.page.dpi`。
+/// 导出哪一页、以及这一页绑定的要素。
+#[derive(Default)]
+pub struct ExportPage<'a> {
+    pub page_no: u32,
+    pub page_count: u32,
+    pub page_entry: Option<&'a PageEntry>,
+    pub coverage: Option<&'a Arc<VectorLayer>>,
+}
+
+/// 导出一页版面为 PNG。`dpi` 一般取 `project.page.dpi`。
 pub fn export_png(
     project: &Project,
     datasets: &HashMap<LayerId, Arc<VectorLayer>>,
     dpi: f32,
     path: &Path,
+    page: ExportPage<'_>,
 ) -> Result<ExportReport, String> {
     let started = std::time::Instant::now();
     let (w_mm, h_mm) = project.page.size_mm();
@@ -44,11 +54,17 @@ pub fn export_png(
         page: &project.page,
         project,
         datasets,
-        page_no: 1,
-        page_count: 1,
+        page_no: if page.page_no == 0 { 1 } else { page.page_no },
+        page_count: if page.page_count == 0 {
+            1
+        } else {
+            page.page_count
+        },
         atlas_name: &project.meta.title,
-        page_name: None,
+        page_name: page.page_entry.map(|e| e.label.as_str()),
         guides: false,
+        page_entry: page.page_entry,
+        coverage: page.coverage,
     };
     compose(&input, &mut canvas);
     canvas.save_png(path)?;

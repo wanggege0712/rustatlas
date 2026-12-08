@@ -4,6 +4,7 @@
 //! 解析都要能在没有窗口的环境里跑单元测试。
 
 pub mod font;
+pub mod series;
 pub mod vector;
 
 pub type LayerId = u64;
@@ -263,6 +264,8 @@ impl From<GeometryKind> for LegendKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LegendItem {
     pub label: String,
+    /// 与 `Symbology::key_for` 同源的标识，用来按"图上真有的类别"过滤图例。
+    pub key: String,
     pub symbol: Symbol,
     pub kind: LegendKind,
 }
@@ -275,6 +278,7 @@ impl Symbology {
         match self {
             Self::Single(sym) => vec![LegendItem {
                 label: "全部要素".to_string(),
+                key: "all".to_string(),
                 symbol: *sym,
                 kind: lk,
             }],
@@ -282,6 +286,7 @@ impl Symbology {
                 .iter()
                 .map(|c| LegendItem {
                     label: c.label.clone(),
+                    key: c.value.clone(),
                     symbol: c.symbol,
                     kind: lk,
                 })
@@ -298,6 +303,7 @@ impl Symbology {
                     };
                     out.push(LegendItem {
                         label: format!("{} – {}", compact_number(lo), compact_number(hi)),
+                        key: format!("bin{i}"),
                         symbol: Symbol::polygon(*color),
                         kind: lk,
                     });
@@ -306,6 +312,36 @@ impl Symbology {
             }
         }
     }
+}
+
+impl Symbology {
+    /// 某个要素落进哪个图例条目。与 `items()` 里的 `key` 必须一致 ——
+    /// 图例过滤靠这两边对得上，否则会出现"图上有、图例没有"的情况。
+    pub fn key_for(&self, ds: &crate::vector::VectorLayer, f: &crate::vector::Feature) -> String {
+        match self {
+            Self::Single(_) => "all".to_string(),
+            Self::Categorized { field, .. } => {
+                ds.attr(f, field).map(|v| v.key()).unwrap_or_default()
+            }
+            Self::Graduated { field, breaks, .. } => {
+                let v = ds.attr(f, field).and_then(|a| a.as_f64()).unwrap_or(0.0);
+                format!("bin{}", bin_index(breaks, v))
+            }
+        }
+    }
+}
+
+/// 数值落在第几个分箱（0-based）。
+pub fn bin_index(breaks: &[f64], v: f64) -> usize {
+    if breaks.len() < 2 {
+        return 0;
+    }
+    for i in 0..breaks.len() - 1 {
+        if v <= breaks[i + 1] {
+            return i;
+        }
+    }
+    breaks.len() - 2
 }
 
 // ------------------------------------------------------------------ 数值格式
