@@ -914,7 +914,8 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
 
 /// 选中图层的符号编辑。
 ///
-/// 只做单符号：分类/分级符号要先解决"改的是哪一类"，那是另一件事。
+/// 单符号改整体；分类/分级逐项改色 —— "改的是哪一类"这个问题，
+/// 用一张带色块的清单回答，比换成对话框更直接。
 fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
     let Some(id) = state.selected_layer else {
         return;
@@ -931,20 +932,69 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
         );
     });
 
-    if !matches!(
-        state.project.layers[pos].symbology,
-        atlas_core::Symbology::Single(_)
-    ) {
-        ui.label(
-            RichText::new("按类别/分级着色，暂不支持逐项编辑")
-                .size(9.5)
-                .color(TEXT_FAINT),
-        );
-        return;
-    }
-
     let is_line = state.project.layers[pos].kind == atlas_core::GeometryKind::Line;
     let is_point = state.project.layers[pos].kind == atlas_core::GeometryKind::Point;
+
+    // 分类/分级：列出每个条目改色。借用只在这个块里活着，
+    // 下面读 datasets（标注字段）时才不会打架。
+    let mut is_single = false;
+    {
+        let layer = &mut state.project.layers[pos];
+        match &mut layer.symbology {
+            atlas_core::Symbology::Single(_) => is_single = true,
+            atlas_core::Symbology::Categorized { classes, .. } => {
+                ui.label(RichText::new("按类别着色").size(9.5).color(TEXT_FAINT));
+                egui::ScrollArea::vertical()
+                    // 必须给 id：同一栏里还有工具面板的滚动区，
+                    // 不给就会撞成 "Second use of ScrollAreaId"。
+                    .id_salt(("style_classes", id))
+                    .max_height(176.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for c in classes.iter_mut() {
+                            ui.horizontal(|ui| {
+                                let mut col = to_color32(c.symbol.fill);
+                                if ui.color_edit_button_srgba(&mut col).changed() {
+                                    c.symbol.fill = to_rgba(col);
+                                    c.symbol.stroke = to_rgba(col).with_alpha(200);
+                                }
+                                ui.label(RichText::new(&c.label).size(9.5));
+                            });
+                        }
+                    });
+            }
+            atlas_core::Symbology::Graduated { breaks, colors, .. } => {
+                ui.label(RichText::new("按数值分级").size(9.5).color(TEXT_FAINT));
+                egui::ScrollArea::vertical()
+                    .id_salt(("style_grad", id))
+                    .max_height(140.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (i, col) in colors.iter_mut().enumerate() {
+                            let lo = breaks.get(i).copied().unwrap_or(0.0);
+                            let hi = breaks.get(i + 1).copied();
+                            ui.horizontal(|ui| {
+                                let mut c = to_color32(*col);
+                                if ui.color_edit_button_srgba(&mut c).changed() {
+                                    *col = to_rgba(c);
+                                }
+                                ui.label(
+                                    RichText::new(match hi {
+                                        Some(h) => format!("{lo:.0} – {h:.0}"),
+                                        None => format!("{lo:.0} 以上"),
+                                    })
+                                    .size(9.5),
+                                );
+                            });
+                        }
+                    });
+            }
+        }
+    }
+
+    if !is_single {
+        return;
+    }
 
     let layer = &mut state.project.layers[pos];
     let atlas_core::Symbology::Single(sym) = &mut layer.symbology else {
@@ -1046,6 +1096,14 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
                 });
         });
     }
+}
+
+fn to_color32(c: atlas_core::Rgba) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+}
+
+fn to_rgba(c: egui::Color32) -> atlas_core::Rgba {
+    atlas_core::Rgba::new(c.r(), c.g(), c.b(), c.a())
 }
 
 fn query_text(q: &atlas_core::PageQuery) -> String {
