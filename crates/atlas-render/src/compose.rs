@@ -160,7 +160,13 @@ fn draw_map_frame(
 
     // 标出当前页的要素。8 页版面一模一样，光看色块分不清这页讲的是哪一块；
     // 描一圈深蓝，邻居仍是原色，主次一眼就分开了。
-    if let (Some(entry), Some(cov)) = (input.page_entry, input.coverage)
+    // 只有画的就是覆盖层那个框才描：版面里若加了"位置示意图"之类的小框，
+    // 那里也会跟着画出一圈错位的框。
+    if let (Some(entry), Some(cov), Some(lid)) = (
+        input.page_entry,
+        input.coverage,
+        input.project.series.coverage,
+    ) && (mf.focus.is_none() || mf.focus == Some(lid))
         && let Some(f) = cov.features.get(entry.feature)
     {
         c.push_clip(r);

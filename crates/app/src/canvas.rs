@@ -53,13 +53,11 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, OCEAN);
 
+    // 只用 `Default` 加需要变的那一项：这里原本把海色、标签色、unit_scale 又抄了一遍，
+    // 默认值一改，地图视图就会和出图悄悄不一致。
     let opts = MapOptions {
-        ocean: Rgba::rgb(0xE8, 0xF0, 0xF8),
         graticule: graticule.then_some(Rgba::rgb(0xD3, 0xDD, 0xE8)),
-        labels: true,
-        unit_scale: 1.0,
-        label_color: Rgba::rgb(0x54, 0x5F, 0x6B),
-        focus_feature: None,
+        ..MapOptions::default()
     };
     {
         // 画布原点取 (0,0)、px_per_mm 取 1：`View::to_screen` 已经给出绝对屏幕坐标。
