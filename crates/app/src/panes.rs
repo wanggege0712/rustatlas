@@ -993,6 +993,8 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
     }
 
     if !is_single {
+        // 分类着色的点图层同样要能挂标注 —— 这恰恰是最常见的组合。
+        label_field_picker(ui, state, id, pos, is_point);
         return;
     }
 
@@ -1001,23 +1003,18 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
         return;
     };
 
-    let mut fill =
-        egui::Color32::from_rgba_unmultiplied(sym.fill.r, sym.fill.g, sym.fill.b, sym.fill.a);
-    let mut stroke = egui::Color32::from_rgba_unmultiplied(
-        sym.stroke.r,
-        sym.stroke.g,
-        sym.stroke.b,
-        sym.stroke.a,
-    );
+    // 和分类/分级分支共用同一对转换，别再各写一遍
+    let mut fill = to_color32(sym.fill);
+    let mut stroke = to_color32(sym.stroke);
 
     ui.horizontal(|ui| {
         ui.label(RichText::new("填充").size(9.5).color(TEXT_FAINT));
         if ui.color_edit_button_srgba(&mut fill).changed() {
-            sym.fill = atlas_core::Rgba::new(fill.r(), fill.g(), fill.b(), 255);
+            sym.fill = to_rgba(fill);
         }
         ui.label(RichText::new("描边").size(9.5).color(TEXT_FAINT));
         if ui.color_edit_button_srgba(&mut stroke).changed() {
-            sym.stroke = atlas_core::Rgba::new(stroke.r(), stroke.g(), stroke.b(), 255);
+            sym.stroke = to_rgba(stroke);
         }
     });
 
@@ -1062,40 +1059,54 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
         }
     });
 
-    // 标注：点图层可选一个字段直接当标签。
-    if is_point {
-        let fields: Vec<String> = state
-            .datasets
-            .get(&id)
-            .map(|d| d.fields.iter().map(|f| f.name.clone()).collect())
-            .unwrap_or_default();
-        let current = match state.project.layers[pos].label_spans.first() {
-            Some(atlas_core::TextSpan::Expr(n)) => n.clone(),
-            _ => String::new(),
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("标注").size(9.5).color(TEXT_FAINT));
-            // id 带上图层：否则切换图层时，下拉的展开状态会跟着上一个图层跑到新图层上。
-            egui::ComboBox::from_id_salt(("label_field", id))
-                .selected_text(if current.is_empty() {
-                    "无".to_string()
-                } else {
-                    current.clone()
-                })
-                .width(110.0)
-                .show_ui(ui, |ui| {
-                    if ui.selectable_label(current.is_empty(), "无").clicked() {
-                        state.project.layers[pos].label_spans.clear();
-                    }
-                    for f in &fields {
-                        if ui.selectable_label(*f == current, f).clicked() {
-                            state.project.layers[pos].label_spans =
-                                vec![atlas_core::TextSpan::Expr(f.clone())];
-                        }
-                    }
-                });
-        });
+    label_field_picker(ui, state, id, pos, is_point);
+}
+
+/// 点图层的标注字段选择。
+///
+/// 单符号和分类着色都会用到 —— 之前它只在单符号分支里，于是"按类别着色的点图层"
+/// 反而选不了标注，而这类点图层恰恰最常需要标签。
+fn label_field_picker(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: atlas_core::LayerId,
+    pos: usize,
+    is_point: bool,
+) {
+    if !is_point {
+        return;
     }
+    let fields: Vec<String> = state
+        .datasets
+        .get(&id)
+        .map(|d| d.fields.iter().map(|f| f.name.clone()).collect())
+        .unwrap_or_default();
+    let current = match state.project.layers[pos].label_spans.first() {
+        Some(atlas_core::TextSpan::Expr(n)) => n.clone(),
+        _ => String::new(),
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("标注").size(9.5).color(TEXT_FAINT));
+        // id 带上图层：否则切换图层时，下拉的展开状态会跟着上一个图层跑。
+        egui::ComboBox::from_id_salt(("label_field", id))
+            .selected_text(if current.is_empty() {
+                "无".to_string()
+            } else {
+                current.clone()
+            })
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(current.is_empty(), "无").clicked() {
+                    state.project.layers[pos].label_spans.clear();
+                }
+                for f in &fields {
+                    if ui.selectable_label(*f == current, f).clicked() {
+                        state.project.layers[pos].label_spans =
+                            vec![atlas_core::TextSpan::Expr(f.clone())];
+                    }
+                }
+            });
+    });
 }
 
 fn to_color32(c: atlas_core::Rgba) -> egui::Color32 {
