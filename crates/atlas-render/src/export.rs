@@ -8,9 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atlas_core::vector::VectorLayer;
-use atlas_core::{LayerId, PageEntry, PageIndex, Project, Rgba};
+use atlas_core::{LayerId, PageEntry, PageIndex, Project};
 
-use crate::canvas::Canvas;
 use crate::compose::{ComposeInput, compose};
 use crate::font::TextEngine;
 use crate::pdf::{PdfBuilder, PdfPage};
@@ -148,7 +147,8 @@ pub fn export_pdf(
             coverage,
             basemap,
         };
-        canvas.clear(Rgba::WHITE);
+        // 不再自己 clear：compose 开头会清屏。页面底色只留一处定义，
+        // 否则哪天改成米色，这里和 compose 里必须同步改，漏一处就出白边。
         compose(&input, &mut canvas);
 
         let mut jpeg: Vec<u8> = Vec::new();
