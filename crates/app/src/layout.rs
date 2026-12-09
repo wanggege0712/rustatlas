@@ -96,8 +96,12 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             coverage,
             basemap: state.basemap_image.as_ref(),
         };
+        // 纹理表 clone 一份再挂：TextureHandle 内部是 Arc，clone 很便宜，
+        // 但能在 canvas 借用它的同时继续用 &mut state
+        let icons = state.icon_textures.clone();
         let mut canvas = EguiCanvas::new(&painter, geom.origin, geom.px_per_mm, (geom.w, geom.h))
-            .with_basemap(state.basemap_tex.as_ref());
+            .with_basemap(state.basemap_tex.as_ref())
+            .with_icons(Some(&icons));
         compose(&input, &mut canvas);
     }
 

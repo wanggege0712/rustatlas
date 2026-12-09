@@ -93,13 +93,16 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 
     {
         // 画布原点取 (0,0)、px_per_mm 取 1：`View::to_screen` 已经给出绝对屏幕坐标。
+        // 地图视图里也可能有图片点符号，纹理表同样 clone 一份挂上
+        let icon_map = state.icon_textures.clone();
         let mut canvas = EguiCanvas::new(
             &painter,
             egui::Pos2::ZERO,
             1.0,
             (rect.width(), rect.height()),
         )
-        .with_basemap(state.basemap_tex.as_ref());
+        .with_basemap(state.basemap_tex.as_ref())
+        .with_icons(Some(&icon_map));
         let picked: Vec<(atlas_core::LayerId, usize)> = state
             .selection
             .iter()

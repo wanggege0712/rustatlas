@@ -252,6 +252,31 @@ impl RustAtlas {
             state.page_cursor = n.max(1);
         }
 
+        // 点符号图标（无头验证用）：RUSTATLAS_ICON=path.png
+        if let Ok(path) = std::env::var("RUSTATLAS_ICON") {
+            for layer in &mut state.project.layers {
+                if layer.kind != atlas_core::GeometryKind::Point {
+                    continue;
+                }
+                match &mut layer.symbology {
+                    atlas_core::Symbology::Single(s) => s.icon = Some(path.clone()),
+                    atlas_core::Symbology::Categorized { classes, .. } => {
+                        for c in classes.iter_mut() {
+                            c.symbol.icon = Some(path.clone());
+                        }
+                    }
+                    atlas_core::Symbology::Graduated { .. } => {}
+                }
+            }
+            // 无头导出不走 ui()，等不到 ensure_icons，这里先读一次
+            match atlas_io::icon::read_icon(std::path::Path::new(&path)) {
+                Ok(img) => {
+                    state.icon_images.insert(path.clone(), img);
+                }
+                Err(e) => state.push_log(e),
+            }
+        }
+
         // 保存工程（无头验证用）：RUSTATLAS_SAVE_FILE=xxx.rustatlas
         // 必须放在最后：前面所有 env 都在改样式和版面，早存就漏。
         if let Ok(path) = std::env::var("RUSTATLAS_SAVE_FILE") {
@@ -276,6 +301,7 @@ impl RustAtlas {
                 &state.page_index,
                 coverage,
                 state.basemap_image.as_ref(),
+                Some(&state.icon_images),
                 |_, _| {},
             ) {
                 Ok(r) => eprintln!("导出 PDF {} · {} 页 · {} ms", r.path, r.pages, r.millis),
@@ -296,6 +322,7 @@ impl RustAtlas {
                 page_entry: state.current_page(),
                 coverage: state.coverage_dataset(),
                 basemap: state.basemap_image.as_ref(),
+                icons: Some(&state.icon_images),
             };
             match atlas_render::export::export_png(
                 &state.project,
@@ -416,6 +443,7 @@ impl RustAtlas {
             page_entry: self.state.current_page(),
             coverage: self.state.coverage_dataset(),
             basemap: self.state.basemap_image.as_ref(),
+            icons: Some(&self.state.icon_images),
         };
         match atlas_render::export::export_png(
             &self.state.project,
@@ -450,6 +478,8 @@ impl RustAtlas {
         let pages = self.state.page_index.clone();
         let coverage = self.state.coverage_dataset().cloned();
         let basemap = self.state.basemap_image.clone();
+        // 图标数据跟着线程走：导出在线程里跑，不能借 self
+        let icons = self.state.icon_images.clone();
         let dpi = f32::from(self.state.project.page.dpi);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -462,6 +492,7 @@ impl RustAtlas {
                 &pages,
                 coverage.as_ref(),
                 basemap.as_ref(),
+                Some(&icons),
                 |i, n| {
                     let _ = tx.send(crate::state::ExportMsg::Progress(i, n));
                 },
@@ -708,6 +739,7 @@ impl eframe::App for RustAtlas {
         let ctx = ui.ctx().clone();
         self.frames += 1;
         self.tick(&ctx);
+        self.state.ensure_icons(&ctx);
         self.maybe_snapshot(&ctx);
         self.handle_drops(&ctx);
 

@@ -133,6 +133,10 @@ pub struct AppState {
     pub pending_command: Option<&'static str>,
     /// 底部属性表是否展开。
     pub show_table: bool,
+    /// 点符号图标的像素数据。导出端按路径取用。
+    pub icon_images: std::collections::HashMap<String, atlas_core::IconImage>,
+    /// 同一批图标在屏幕端用的纹理。
+    pub icon_textures: std::collections::HashMap<String, egui::TextureHandle>,
     /// 选中的要素：`图层 → 要素下标`。地图册的"仅选中要素出页"从这里取。
     pub selection:
         std::collections::BTreeMap<atlas_core::LayerId, std::collections::BTreeSet<usize>>,
@@ -183,6 +187,8 @@ impl AppState {
             export_job: None,
             pending_command: None,
             show_table: false,
+            icon_images: std::collections::HashMap::new(),
+            icon_textures: std::collections::HashMap::new(),
             selection: std::collections::BTreeMap::new(),
             basemap_image: None,
             basemap_tex: None,
@@ -393,6 +399,48 @@ impl AppState {
         Ok(())
     }
 
+    /// 把工程里引用到的图标都加载进来（缺哪个补哪个）。
+    ///
+    /// 每帧调一次，代价只是一次图层遍历 + HashMap 查表 —— 比在渲染路径上
+    /// 反复读文件便宜得多。
+    pub fn ensure_icons(&mut self, ctx: &egui::Context) {
+        let mut need: Vec<String> = Vec::new();
+        for layer in &self.project.layers {
+            match &layer.symbology {
+                atlas_core::Symbology::Single(s) => {
+                    if let Some(p) = &s.icon {
+                        need.push(p.clone());
+                    }
+                }
+                atlas_core::Symbology::Categorized { classes, .. } => {
+                    for c in classes {
+                        if let Some(p) = &c.symbol.icon {
+                            need.push(p.clone());
+                        }
+                    }
+                }
+                atlas_core::Symbology::Graduated { .. } => {}
+            }
+        }
+        for path in need {
+            if self.icon_textures.contains_key(&path) {
+                continue;
+            }
+            match atlas_io::icon::read_icon(Path::new(&path)) {
+                Ok(img) => {
+                    let color = egui::ColorImage::from_rgba_unmultiplied(
+                        [img.w as usize, img.h as usize],
+                        &img.rgba,
+                    );
+                    let tex = ctx.load_texture(&path, color, egui::TextureOptions::LINEAR);
+                    self.icon_images.insert(path.clone(), img);
+                    self.icon_textures.insert(path, tex);
+                }
+                Err(e) => self.push_log(e),
+            }
+        }
+    }
+
     pub fn zoom_to_layer(&mut self, id: LayerId) {
         let Some(ds) = self.datasets.get(&id) else {
             return;
@@ -452,6 +500,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                     width: 2.0,
                     radius: 0.0,
                     shape: atlas_core::PointShape::Circle,
+                    icon: None,
                     dash: Some([10.0, 5.0]),
                 });
             }
@@ -486,6 +535,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                         width: 1.0,
                         radius: 0.0,
                         shape: atlas_core::PointShape::Circle,
+                        icon: None,
                         dash: None,
                     },
                 })
@@ -509,6 +559,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
         width: 0.8,
         radius: 0.0,
         shape: atlas_core::PointShape::Circle,
+        icon: None,
         dash: None,
     })
 }

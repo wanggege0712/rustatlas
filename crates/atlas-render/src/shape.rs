@@ -127,15 +127,25 @@ pub fn rings(shape: PointShape, ctr: [f32; 2], r: f32) -> Vec<Vec<[f32; 2]>> {
 }
 
 /// 画一个点符号。圆走 `fill_circle`（抗锯齿更好），其余走多边形。
+#[allow(clippy::too_many_arguments)]
 pub fn draw_point(
     c: &mut dyn Canvas,
     shape: PointShape,
+    icon: Option<&str>,
     ctr: [f32; 2],
     r: f32,
     fill: Rgba,
     stroke: Rgba,
     stroke_w: f32,
 ) {
+    // 有图标就按图片画，形状退居其次：用户选了专用符号，不该再叠一个三角上去
+    if let Some(key) = icon {
+        c.icon_image(
+            key,
+            crate::canvas::RectPx::new(ctr[0] - r, ctr[1] - r, r * 2.0, r * 2.0),
+        );
+        return;
+    }
     let has_stroke = stroke_w > 0.0 && stroke.a > 0;
     if shape == PointShape::Circle {
         c.fill_circle(ctr, r, fill);

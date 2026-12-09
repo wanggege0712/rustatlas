@@ -1,9 +1,10 @@
 //! `Canvas` 的 tiny-skia 实现：把版面光栅化成位图，用于导出 PNG（以及将来的 PDF）。
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use atlas_core::Rgba;
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Shader, Stroke, Transform};
+use tiny_skia::{FillRule, IntSize, Paint, PathBuilder, Pixmap, Shader, Stroke, Transform};
 
 use crate::canvas::{Anchor, Canvas, RectPx, Rings};
 use crate::font::TextEngine;
@@ -15,9 +16,17 @@ pub struct SkiaCanvas<'a> {
     /// 裁剪栈。tiny-skia 的 `Pixmap` 没有 clip API，所以这里自己记矩形，
     /// 在落笔前把几何裁到框内 —— 否则地图会画满整页，压住标题和图例。
     clips: Vec<RectPx>,
+    /// 点符号图标。由调用方预加载后挂上。
+    icons: Option<&'a HashMap<String, atlas_core::IconImage>>,
 }
 
 impl<'a> SkiaCanvas<'a> {
+    /// 挂上图标表；不挂时 `icon_image` 静默跳过。
+    pub fn with_icons(mut self, icons: Option<&'a HashMap<String, atlas_core::IconImage>>) -> Self {
+        self.icons = icons;
+        self
+    }
+
     pub fn new(width: u32, height: u32, px_per_mm: f32, text: &'a TextEngine) -> Option<Self> {
         let pixmap = Pixmap::new(width.max(1), height.max(1))?;
         Some(Self {
@@ -25,6 +34,7 @@ impl<'a> SkiaCanvas<'a> {
             px_per_mm,
             text,
             clips: Vec::new(),
+            icons: None,
         })
     }
 
@@ -375,6 +385,34 @@ impl Canvas for SkiaCanvas<'_> {
     ///
     /// tiny-skia 的 `draw_pixmap` 不支持缩放，底图又必须缩放到地图框，
     /// 所以自己采样。影像是不透明的，直接写像素即可（不做 alpha 混合）。
+    fn icon_image(&mut self, key: &str, dst: RectPx) {
+        let Some(icons) = self.icons else { return };
+        let Some(img) = icons.get(key) else { return };
+        let w = dst.w.round().max(1.0) as u32;
+        let h = dst.h.round().max(1.0) as u32;
+        // 图标是几十像素的小图，超过 2048 说明半径设错了，别让它吃掉内存
+        if w == 0 || h == 0 || w > 2048 || h > 2048 {
+            return;
+        }
+        let Some(src) = image::RgbaImage::from_raw(img.w, img.h, img.rgba.clone()) else {
+            return;
+        };
+        // 用 Lanczos 缩到目标尺寸再落笔：tiny-skia 的 draw_pixmap 不做缩放，
+        // 而图标多是往下缩，缩完再画比在大图上逐像素采样稳。
+        let scaled = image::imageops::resize(&src, w, h, image::imageops::FilterType::Lanczos3);
+        let Some(pm) = Pixmap::from_vec(scaled.into_raw(), IntSize::from_wh(w, h).unwrap()) else {
+            return;
+        };
+        self.pixmap.draw_pixmap(
+            dst.x.round() as i32,
+            dst.y.round() as i32,
+            pm.as_ref(),
+            &tiny_skia::PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
+
     fn image(&mut self, rgb: &[u8], w: u32, h: u32, uv: [f32; 4], dst: RectPx) {
         if w == 0 || h == 0 || rgb.len() < (w as usize * h as usize * 3) {
             return;

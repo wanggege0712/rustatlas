@@ -555,7 +555,7 @@ fn draw_legend(
                 omitted += 1;
                 continue;
             }
-            let sw = (it.symbol, kind);
+            let sw = (it.symbol.clone(), kind);
             let text = format!("  {}", it.label);
             let h = c.measure(&text, size).1 * 1.35;
             rows.push((text, Some(sw), TEXT, h));
@@ -677,6 +677,7 @@ fn draw_legend(
                             crate::shape::draw_point(
                                 c,
                                 sym.shape,
+                                sym.icon.as_deref(),
                                 [x + swatch[0] * 0.5, sy + swatch[1] * 0.5],
                                 (swatch[1] * 0.45).max(1.5),
                                 sym.fill,

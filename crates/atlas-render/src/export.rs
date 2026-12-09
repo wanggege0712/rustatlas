@@ -31,6 +31,8 @@ pub struct ExportPage<'a> {
     pub page_entry: Option<&'a PageEntry>,
     pub coverage: Option<&'a Arc<VectorLayer>>,
     pub basemap: Option<&'a atlas_core::Basemap>,
+    /// 点符号图标（按文件路径索引）。
+    pub icons: Option<&'a std::collections::HashMap<String, atlas_core::IconImage>>,
 }
 
 /// 页面在给定 dpi 下的像素尺寸。PNG 与 PDF 必须共用这一份算法 ——
@@ -65,6 +67,7 @@ pub fn export_png(
     let text =
         TextEngine::from_system().ok_or_else(|| "找不到可用的中文字体，无法导出".to_string())?;
     let mut canvas = SkiaCanvas::new(width, height, px_per_mm, &text)
+        .map(|c| c.with_icons(page.icons))
         .ok_or_else(|| format!("无法创建 {width}×{height} 的画布"))?;
 
     let input = ComposeInput {
@@ -110,6 +113,7 @@ pub fn export_pdf(
     pages: &PageIndex,
     coverage: Option<&Arc<VectorLayer>>,
     basemap: Option<&atlas_core::Basemap>,
+    icons: Option<&HashMap<String, atlas_core::IconImage>>,
     mut on_page: impl FnMut(usize, usize),
 ) -> Result<PdfReport, String> {
     let started = std::time::Instant::now();
@@ -118,6 +122,7 @@ pub fn export_pdf(
     let text =
         TextEngine::from_system().ok_or_else(|| "找不到可用的中文字体，无法导出".to_string())?;
     let mut canvas = SkiaCanvas::new(width, height, px_per_mm, &text)
+        .map(|c| c.with_icons(icons))
         .ok_or_else(|| format!("无法创建 {width}×{height} 的画布"))?;
 
     // MediaBox 用 pt：1 pt = 1/72 in。

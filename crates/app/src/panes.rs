@@ -1206,6 +1206,30 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
         }
         if is_point {
             ui.horizontal(|ui| {
+                ui.label(RichText::new("图标").size(9.5).color(TEXT_FAINT));
+                match &sym.icon {
+                    Some(p) => {
+                        let name = std::path::Path::new(p)
+                            .file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| p.clone());
+                        ui.label(RichText::new(name).size(9.0).color(TEXT_FAINT));
+                        if ui.small_button("清除").clicked() {
+                            sym.icon = None;
+                        }
+                    }
+                    None => {
+                        if ui.small_button("选择图片…").clicked()
+                            && let Some(p) = rfd::FileDialog::new()
+                                .add_filter("图片", &["png", "jpg", "jpeg", "bmp"])
+                                .pick_file()
+                        {
+                            sym.icon = Some(p.display().to_string());
+                        }
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
                 ui.label(RichText::new("形状").size(9.5).color(TEXT_FAINT));
                 egui::ComboBox::from_id_salt(("point_shape", id))
                     .selected_text(sym.shape.label())

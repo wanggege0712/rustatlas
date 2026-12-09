@@ -399,6 +399,7 @@ version = "0.1.0"
 dependencies = [
  "atlas-core",
  "atlas-render",
+ "image",
  "serde",
  "serde_json",
  "shapefile",

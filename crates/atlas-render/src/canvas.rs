@@ -71,6 +71,9 @@ pub trait Canvas {
     fn stroke_poly(&mut self, rings: &Rings, color: Rgba, width: f32);
     fn stroke_line(&mut self, pts: &[[f32; 2]], color: Rgba, width: f32);
     fn fill_circle(&mut self, c: [f32; 2], r: f32, color: Rgba);
+
+    /// 按图标键画一张位图。没有这个图标时静默跳过 —— 缺一张图不该让整页画不出来。
+    fn icon_image(&mut self, _key: &str, _dst: RectPx) {}
     fn stroke_circle(&mut self, c: [f32; 2], r: f32, color: Rgba, width: f32);
 
     fn fill_rect(&mut self, r: RectPx, color: Rgba) {

@@ -15,6 +15,8 @@ pub struct EguiCanvas<'a> {
     size: (f32, f32),
     /// 影像底图的纹理。由调用方在绘制前准备好（每帧重建太贵）。
     basemap_tex: Option<&'a egui::TextureHandle>,
+    /// 点符号图标的纹理，按文件路径索引。
+    icons: Option<&'a std::collections::HashMap<String, egui::TextureHandle>>,
 }
 
 impl<'a> EguiCanvas<'a> {
@@ -26,7 +28,17 @@ impl<'a> EguiCanvas<'a> {
             px_per_mm,
             size: size_px,
             basemap_tex: None,
+            icons: None,
         }
+    }
+
+    /// 挂上图标纹理表；没挂时 `icon_image` 静默跳过。
+    pub fn with_icons(
+        mut self,
+        icons: Option<&'a std::collections::HashMap<String, egui::TextureHandle>>,
+    ) -> Self {
+        self.icons = icons;
+        self
     }
 
     /// 挂上影像纹理；没有纹理时 `image()` 静默跳过。
@@ -51,6 +63,21 @@ fn c32(c: Rgba) -> Color32 {
 impl Canvas for EguiCanvas<'_> {
     /// 屏幕端的影像是预上传好的纹理：`raster` 参数不用，靠 `basemap_tex` 落笔。
     /// 两个后端的语义一致（同一块 uv、同一个目标矩形），只是取像素的路径不同。
+    fn icon_image(&mut self, key: &str, dst: RectPx) {
+        let Some(map) = self.icons else { return };
+        let Some(tex) = map.get(key) else { return };
+        let r = egui::Rect::from_min_size(
+            self.origin + egui::vec2(dst.x, dst.y),
+            egui::vec2(dst.w, dst.h),
+        );
+        self.painter().image(
+            tex.id(),
+            r,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+    }
+
     fn image(&mut self, _rgb: &[u8], _w: u32, _h: u32, uv: [f32; 4], dst: RectPx) {
         let Some(tex) = self.basemap_tex else {
             return;

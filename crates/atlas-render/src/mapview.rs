@@ -180,7 +180,7 @@ fn draw_graticule(c: &mut dyn Canvas, view: &View, color: Rgba) {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Style {
     pub fill: Rgba,
     pub stroke: Rgba,
@@ -188,6 +188,8 @@ pub struct Style {
     pub radius: f32,
     /// 点符号形状；面和线忽略。
     pub shape: atlas_core::PointShape,
+    /// 点符号图标路径；有值时优先于形状。
+    pub icon: Option<String>,
     /// 虚线 `(实线, 空白)`，此处已经是像素（乘过 unit_scale）。
     pub dash: Option<[f32; 2]>,
 }
@@ -199,6 +201,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
         width: (s.width * unit_scale).max(0.35),
         radius: (s.radius * unit_scale).max(1.2),
         shape: s.shape,
+        icon: s.icon.clone(),
         dash: s.dash.map(|d| [d[0] * unit_scale, d[1] * unit_scale]),
     };
 
@@ -208,14 +211,17 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
             let key = ds.attr(f, field).map(|v| v.key()).unwrap_or_default();
             match classes.iter().find(|c| c.value == key) {
                 Some(c) => from_symbol(&c.symbol),
-                None => from_symbol(&classes.first().map(|c| c.symbol).unwrap_or(Symbol {
-                    dash: None,
-                    fill: Rgba::rgb(0xD8, 0xDD, 0xE3),
-                    stroke: Rgba::rgb(0x8A, 0x93, 0x9C),
-                    width: 0.6,
-                    radius: 3.0,
-                    shape: atlas_core::PointShape::Circle,
-                })),
+                None => from_symbol(
+                    &classes.first().map(|c| c.symbol.clone()).unwrap_or(Symbol {
+                        dash: None,
+                        fill: Rgba::rgb(0xD8, 0xDD, 0xE3),
+                        stroke: Rgba::rgb(0x8A, 0x93, 0x9C),
+                        width: 0.6,
+                        radius: 3.0,
+                        shape: atlas_core::PointShape::Circle,
+                        icon: None,
+                    }),
+                ),
             }
         }
         Symbology::Graduated {
@@ -231,6 +237,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
                 width: 0.5 * unit_scale,
                 dash: None,
                 shape: atlas_core::PointShape::Circle,
+                icon: None,
                 radius: if layer.kind == GeometryKind::Point {
                     (1.5 + (v.max(0.0) / 4.0e7).sqrt() as f32 * 3.2) * unit_scale
                 } else {
@@ -332,6 +339,7 @@ fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale
             crate::shape::draw_point(
                 c,
                 st.shape,
+                st.icon.as_deref(),
                 c2,
                 st.radius * unit_scale,
                 st.fill,

@@ -180,6 +180,17 @@ impl BBox {
     }
 }
 
+/// 一张图标位图（RGBA8，行优先，无 padding）。
+///
+/// 点符号用图片时两个后端都按同一份像素落笔：屏幕端预上传成纹理，
+/// 导出端直接缩成 pixmap。放在 core 是因为 atlas-io 要产出它。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct IconImage {
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
+}
+
 // ------------------------------------------------------------------ 符号
 
 /// 点符号的形状。
@@ -221,7 +232,7 @@ impl PointShape {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Symbol {
     pub fill: Rgba,
     pub stroke: Rgba,
@@ -229,6 +240,10 @@ pub struct Symbol {
     pub radius: f32,
     /// 只对点几何有意义；面、线忽略。
     pub shape: PointShape,
+    /// 点符号的图标文件。有值时优先于 `shape`，按图片缩放绘制。
+    ///
+    /// 内置形状能覆盖管线图上的常见点位，但"告知牌"这类专用符号只能靠图片。
+    pub icon: Option<String>,
     /// 虚线 `(实线段, 空白段)`，单位 pt（随 dpi 缩放）。`None` = 实线。
     /// 高后果区边界这类"范围线"普遍用粗虚线，实线会被当成管线本身。
     pub dash: Option<[f32; 2]>,
@@ -242,6 +257,7 @@ impl Symbol {
             width: 0.6,
             radius: 0.0,
             shape: PointShape::Circle,
+            icon: None,
             dash: None,
         }
     }
@@ -253,6 +269,7 @@ impl Symbol {
             width,
             radius: 0.0,
             shape: PointShape::Circle,
+            icon: None,
             dash: None,
         }
     }
@@ -264,6 +281,7 @@ impl Symbol {
             width: 1.0,
             radius,
             shape: PointShape::Circle,
+            icon: None,
             dash: None,
         }
     }
@@ -348,7 +366,7 @@ impl Symbology {
             Self::Single(sym) => vec![LegendItem {
                 label: "全部要素".to_string(),
                 key: "all".to_string(),
-                symbol: *sym,
+                symbol: sym.clone(),
                 kind: lk,
             }],
             Self::Categorized { classes, .. } => classes
@@ -356,7 +374,7 @@ impl Symbology {
                 .map(|c| LegendItem {
                     label: c.label.clone(),
                     key: c.value.clone(),
-                    symbol: c.symbol,
+                    symbol: c.symbol.clone(),
                     kind: lk,
                 })
                 .collect(),
