@@ -1101,6 +1101,9 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
                             atlas_core::PointShape::Diamond,
                             atlas_core::PointShape::Warning,
                             atlas_core::PointShape::Cross,
+                            atlas_core::PointShape::House,
+                            atlas_core::PointShape::Camera,
+                            atlas_core::PointShape::Flag,
                         ] {
                             ui.selectable_value(&mut sym.shape, sh, sh.label());
                         }

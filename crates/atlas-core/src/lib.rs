@@ -197,6 +197,12 @@ pub enum PointShape {
     Warning,
     /// 十字：风向标、交叉口这类点位
     Cross,
+    /// 房屋：建筑物、居民点
+    House,
+    /// 摄像头
+    Camera,
+    /// 旗帜：告知牌、标志点
+    Flag,
 }
 
 impl PointShape {
@@ -208,6 +214,9 @@ impl PointShape {
             Self::Diamond => "菱形",
             Self::Warning => "警示",
             Self::Cross => "十字",
+            Self::House => "房屋",
+            Self::Camera => "摄像头",
+            Self::Flag => "旗帜",
         }
     }
 }
