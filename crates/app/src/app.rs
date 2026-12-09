@@ -191,6 +191,17 @@ impl RustAtlas {
             };
         }
 
+        // 图例符号倍数（无头验证用）：RUSTATLAS_LEGEND_SCALE=1.8
+        if let Ok(v) = std::env::var("RUSTATLAS_LEGEND_SCALE")
+            && let Ok(scale) = v.trim().parse::<f32>()
+        {
+            for el in &mut state.project.elements {
+                if let atlas_core::ElementKind::Legend(l) = &mut el.kind {
+                    l.symbol_scale = scale.clamp(0.5, 3.0);
+                }
+            }
+        }
+
         // 图例列数（无头验证用）：RUSTATLAS_LEGEND_COLS=2
         if let Ok(v) = std::env::var("RUSTATLAS_LEGEND_COLS")
             && let Ok(n) = v.parse::<u8>()

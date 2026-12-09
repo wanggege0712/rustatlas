@@ -509,7 +509,8 @@ fn draw_legend(
     let size = pt_to_px(l.font_size_pt, k);
     let title_size = size * 1.1;
     let pad = 3.0 * k;
-    let swatch = [10.0 * k, 6.0 * k];
+    let scale = l.symbol_scale.clamp(0.5, 3.0);
+    let swatch = [10.0 * k * scale, 6.0 * k * scale];
 
     // 先量后画：两遍测量，避免边画边改高度。
     // 只是个防爆上限（防止病态的成千上万类），不是排版上限 ——
@@ -526,6 +527,9 @@ fn draw_legend(
         let h = c.measure(t, title_size).1 * 1.35;
         (t.clone(), h)
     });
+    // 行高统一，并且不小于符号块 —— 符号放大到 2 倍时，若还按文字高度排行高，
+    // 相邻两个色块会上下叠在一起。
+    let row_h = (c.measure("栅", size).1 * 1.35).max(swatch[1] + 1.6 * k);
     let mut omitted = 0usize;
     for layer in &input.project.layers {
         if !layer.visible || focus.is_some_and(|f| f != layer.id) {
@@ -558,8 +562,7 @@ fn draw_legend(
             }
             let sw = (it.symbol.clone(), kind);
             let text = format!("  {}", it.label);
-            let h = c.measure(&text, size).1 * 1.35;
-            rows.push((text, Some(sw), TEXT, h));
+            rows.push((text, Some(sw), TEXT, row_h));
         }
     }
     if omitted > 0 {

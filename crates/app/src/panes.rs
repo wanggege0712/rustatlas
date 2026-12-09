@@ -873,6 +873,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
                 title: Some("图例".to_string()),
                 font_size_pt: 8.0,
                 columns: 1,
+                symbol_scale: 1.0,
             }),
         },
         Element {
@@ -1829,6 +1830,13 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
                         ui.selectable_value(&mut l.columns, n, format!("{n} 列"));
                     }
                 });
+            ui.add(
+                egui::DragValue::new(&mut l.symbol_scale)
+                    .speed(0.05)
+                    .range(0.5..=3.0)
+                    .prefix("符号 ×")
+                    .fixed_decimals(2),
+            );
         });
     }
     if let ElementKind::Text(t) = &mut el.kind {

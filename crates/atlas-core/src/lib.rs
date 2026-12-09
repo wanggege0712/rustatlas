@@ -695,6 +695,11 @@ pub struct LegendElement {
     pub title: Option<String>,
     pub font_size_pt: f32,
     pub columns: u8,
+    /// 符号色块相对默认尺寸的倍数。
+    ///
+    /// 图例里 10×6 mm 的方块在 A4 上偏小，缩到 0.6 倍又会糊；给一个可调倍数
+    /// 比再开几个字段直白。
+    pub symbol_scale: f32,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
