@@ -308,8 +308,18 @@ impl AppState {
     /// 只存"工程"，不存要素几何 —— 图层用 `source` 记着 shp 路径，打开时重新读。
     /// 存几何会让文件从几十 KB 涨到几百 MB，而且几何本来就是外部数据的副本。
     pub fn save_project(&self, path: &Path) -> Result<(), String> {
-        let json =
-            serde_json::to_string_pretty(&self.project).map_err(|e| format!("序列化失败：{e}"))?;
+        // 落盘的那一份把 shp 路径换成相对工程文件的写法，内存里的不动 ——
+        // 存绝对路径的话，工程搬到别的目录或别的机器就全都指不着。
+        let mut out = self.project.clone();
+        let base = path.parent().unwrap_or(Path::new("."));
+        for layer in &mut out.layers {
+            if let atlas_core::SourceRef::File(p) = &layer.source
+                && let Some(rel) = to_relative(base, Path::new(p))
+            {
+                layer.source = atlas_core::SourceRef::File(rel);
+            }
+        }
+        let json = serde_json::to_string_pretty(&out).map_err(|e| format!("序列化失败：{e}"))?;
         std::fs::write(path, json).map_err(|e| format!("写入 {} 失败：{e}", path.display()))?;
         Ok(())
     }
@@ -334,13 +344,25 @@ impl AppState {
         for layer in &project.layers {
             let id = layer.id;
             match &layer.source {
-                atlas_core::SourceRef::File(p) => match read_shapefile(Path::new(p)) {
-                    Ok(ds) => {
-                        self.datasets.insert(id, Arc::new(ds));
-                        loaded += 1;
+                atlas_core::SourceRef::File(p) => {
+                    // 相对路径按工程文件所在目录解析；跨盘时存的是绝对路径，
+                    // 原样用。
+                    let full = {
+                        let raw = Path::new(p);
+                        if raw.is_absolute() {
+                            raw.to_path_buf()
+                        } else {
+                            path.parent().unwrap_or(Path::new(".")).join(raw)
+                        }
+                    };
+                    match read_shapefile(&full) {
+                        Ok(ds) => {
+                            self.datasets.insert(id, Arc::new(ds));
+                            loaded += 1;
+                        }
+                        Err(e) => failed.push(format!("{p}：{e}")),
                     }
-                    Err(e) => failed.push(format!("{p}：{e}")),
-                },
+                }
                 // 内建示例数据不进工程文件：用户存下来的一定是自己的 shp。
                 atlas_core::SourceRef::Builtin(_) => {}
                 atlas_core::SourceRef::None => {}
@@ -611,5 +633,75 @@ impl AppState {
         self.project.series.name_field = name;
         self.rebuild_pages();
         self.push_log(format!("地图系列已启用：{} 页", self.page_total()));
+    }
+}
+
+/// 把 `target` 写成相对 `base_dir` 的路径；不同盘符时返回 `None`。
+///
+/// 跨盘没有相对路径可言，调用方原样保留绝对路径。
+fn to_relative(base_dir: &Path, target: &Path) -> Option<String> {
+    let b: Vec<_> = base_dir.components().collect();
+    let t: Vec<_> = target.components().collect();
+    // 首段是盘符（或根），不一样就没法相对
+    if b.first() != t.first() {
+        return None;
+    }
+    let common = b.iter().zip(t.iter()).take_while(|(x, y)| x == y).count();
+    let mut out = std::path::PathBuf::new();
+    for _ in common..b.len() {
+        out.push("..");
+    }
+    for c in &t[common..] {
+        out.push(c.as_os_str());
+    }
+    if out.as_os_str().is_empty() {
+        return None;
+    }
+    Some(out.display().to_string())
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::to_relative;
+    use std::path::Path;
+
+    /// 按「路径分段」比较，不按字符串：Windows 分隔符是 `\`，直接比字符串
+    /// 在别的平台上就是另一回事了。
+    fn segs(p: Option<String>) -> Vec<String> {
+        p.map(|s| {
+            Path::new(&s)
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn relative_within_same_drive() {
+        // base 有 D:/work/proj 三段、target 有 D:/data/... 四段，公共前缀只有盘符，
+        // 所以要退两层才回到根
+        let got = segs(to_relative(
+            Path::new("D:/work/proj"),
+            Path::new("D:/data/samples/a.shp"),
+        ));
+        assert_eq!(got, vec!["..", "..", "data", "samples", "a.shp"]);
+    }
+
+    #[test]
+    fn relative_sibling() {
+        let got = segs(to_relative(
+            Path::new("D:/work"),
+            Path::new("D:/work/data/a.shp"),
+        ));
+        assert_eq!(got, vec!["data", "a.shp"]);
+    }
+
+    #[test]
+    fn different_drive_gives_none() {
+        assert!(
+            to_relative(Path::new("D:/work"), Path::new("E:/data/a.shp")).is_none(),
+            "跨盘没有相对路径可言"
+        );
     }
 }
