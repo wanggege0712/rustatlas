@@ -331,7 +331,7 @@ impl AppState {
     pub fn open_project(&mut self, path: &Path) -> Result<(), String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
-        let project: atlas_core::Project =
+        let mut project: atlas_core::Project =
             serde_json::from_str(&text).map_err(|e| format!("解析工程失败：{e}"))?;
 
         self.datasets.clear();
@@ -341,32 +341,32 @@ impl AppState {
 
         let mut loaded = 0usize;
         let mut failed = Vec::new();
-        for layer in &project.layers {
+        for layer in &mut project.layers {
             let id = layer.id;
-            match &layer.source {
-                atlas_core::SourceRef::File(p) => {
-                    // 相对路径按工程文件所在目录解析；跨盘时存的是绝对路径，
-                    // 原样用。
-                    let full = {
-                        let raw = Path::new(p);
-                        if raw.is_absolute() {
-                            raw.to_path_buf()
-                        } else {
-                            path.parent().unwrap_or(Path::new(".")).join(raw)
-                        }
-                    };
-                    match read_shapefile(&full) {
-                        Ok(ds) => {
-                            self.datasets.insert(id, Arc::new(ds));
-                            loaded += 1;
-                        }
-                        Err(e) => failed.push(format!("{p}：{e}")),
-                    }
-                }
+            let atlas_core::SourceRef::File(p) = &layer.source else {
                 // 内建示例数据不进工程文件：用户存下来的一定是自己的 shp。
-                atlas_core::SourceRef::Builtin(_) => {}
-                atlas_core::SourceRef::None => {}
+                continue;
+            };
+            // 相对路径按工程文件所在目录解析；跨盘时存的是绝对路径，原样用。
+            let full = {
+                let raw = Path::new(p);
+                if raw.is_absolute() {
+                    raw.to_path_buf()
+                } else {
+                    path.parent().unwrap_or(Path::new(".")).join(raw)
+                }
+            };
+            match read_shapefile(&full) {
+                Ok(ds) => {
+                    self.datasets.insert(id, Arc::new(ds));
+                    loaded += 1;
+                }
+                Err(e) => failed.push(format!("{p}：{e}")),
             }
+            // 解析结果写回内存：工程里存相对路径，内存里存绝对路径。
+            // 不写回的话，下次「另存为」到别的目录时，这批相对路径还按老位置
+            // 解析，而 to_relative 看到它已经是相对路径也不会再改写，静默出错。
+            layer.source = atlas_core::SourceRef::File(normalize(&full).display().to_string());
         }
 
         self.next_layer_id = project.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
@@ -636,12 +636,36 @@ impl AppState {
     }
 }
 
+/// 消掉路径里的 `.` 和 `..`（纯字符串层面，不碰文件系统）。
+///
+/// `canonicalize` 也能做，但它会给 Windows 路径加上 `\\?\` 前缀，还会要求
+/// 文件真实存在 —— 算相对路径不需要这两个条件。
+fn normalize(p: &Path) -> std::path::PathBuf {
+    let mut out = std::path::PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                // 已经到根了就弹不动，pop 会返回 false，路径保持不变
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 /// 把 `target` 写成相对 `base_dir` 的路径；不同盘符时返回 `None`。
 ///
 /// 跨盘没有相对路径可言，调用方原样保留绝对路径。
 fn to_relative(base_dir: &Path, target: &Path) -> Option<String> {
-    let b: Vec<_> = base_dir.components().collect();
-    let t: Vec<_> = target.components().collect();
+    // 先消掉 `.` 和 `..`：工程里存的相对路径回读后会拼成带 `..` 的完整路径，
+    // 直接拿它算，会得出 `..\..\..\sub\..\..\samples\...` 这种绕路写法 ——
+    // 能解析但没人看得懂。
+    let nb = normalize(base_dir);
+    let nt = normalize(target);
+    let b: Vec<_> = nb.components().collect();
+    let t: Vec<_> = nt.components().collect();
     // 首段是盘符（或根），不一样就没法相对
     if b.first() != t.first() {
         return None;
@@ -693,6 +717,16 @@ mod path_tests {
         let got = segs(to_relative(
             Path::new("D:/work"),
             Path::new("D:/work/data/a.shp"),
+        ));
+        assert_eq!(got, vec!["data", "a.shp"]);
+    }
+
+    #[test]
+    fn dotted_input_is_normalized_first() {
+        // 工程存的是相对路径，回读拼出来是带 .. 的完整路径；直接算会绕远路
+        let got = segs(to_relative(
+            Path::new("D:/work"),
+            Path::new("D:/work/x/../data/a.shp"),
         ));
         assert_eq!(got, vec!["data", "a.shp"]);
     }
