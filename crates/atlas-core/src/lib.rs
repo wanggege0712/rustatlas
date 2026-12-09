@@ -752,6 +752,15 @@ pub struct Basemap {
     pub rgb: Vec<u8>,
 }
 
+/// 工程里记住的瓦片底图。只存目录与层级 —— 瓦片本身是外部数据，
+/// 存进工程文件既没意义也存不下。
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TileBasemapRef {
+    /// 相对工程文件的路径（跨盘时是绝对路径），和 shp 一个规矩。
+    pub dir: String,
+    pub z: u8,
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Project {
     pub version: u32,
@@ -761,6 +770,9 @@ pub struct Project {
     pub groups: Vec<LayerGroup>,
     pub series: MapSeries,
     pub elements: Vec<Element>,
+    /// 瓦片底图；`None` 表示没挂。加了 `serde(default)`，早先存的工程照样能开。
+    #[serde(default)]
+    pub tiles: Option<TileBasemapRef>,
 }
 
 impl Default for Project {
@@ -773,6 +785,7 @@ impl Default for Project {
             groups: Vec::new(),
             series: MapSeries::default(),
             elements: Vec::new(),
+            tiles: None,
         }
     }
 }

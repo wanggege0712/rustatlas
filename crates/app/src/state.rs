@@ -343,6 +343,14 @@ impl AppState {
                 layer.source = atlas_core::SourceRef::File(rel);
             }
         }
+        // 瓦片目录同理：和工程放一起就能整包搬走，跨盘才落绝对路径
+        out.tiles = self.tiles.as_ref().map(|t| {
+            let raw = t.dir.display().to_string();
+            atlas_core::TileBasemapRef {
+                dir: to_relative(base, Path::new(&raw)).unwrap_or(raw),
+                z: t.z,
+            }
+        });
         let json = serde_json::to_string_pretty(&out).map_err(|e| format!("序列化失败：{e}"))?;
         std::fs::write(path, json).map_err(|e| format!("写入 {} 失败：{e}", path.display()))?;
         Ok(())
@@ -399,6 +407,24 @@ impl AppState {
         // 打开工程后立刻装图标：无头导出不走 ui()，等不到每帧那次 ensure_icons，
         // 而缺图标的点会整颗画不出来
         self.ensure_icon_images();
+        // 瓦片目录：先挂上再按存下来的层级定死。`open_tiles` 会自己挑一个
+        // "够用又不至于卡死"的层级，但工程里记的是用户当时选的那个。
+        self.tiles = None;
+        self.tile_tex.clear();
+        if let Some(t) = self.project.tiles.clone() {
+            let raw = Path::new(&t.dir);
+            let full = if raw.is_absolute() {
+                raw.to_path_buf()
+            } else {
+                path.parent().unwrap_or(Path::new(".")).join(raw)
+            };
+            if full.is_dir() {
+                self.open_tiles(full);
+                self.set_tiles_zoom(t.z);
+            } else {
+                self.push_log(format!("工程里的瓦片目录找不到：{}", full.display()));
+            }
+        }
         self.rebuild_pages();
 
         self.push_log(format!(
