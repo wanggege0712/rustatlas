@@ -343,6 +343,34 @@ impl RustAtlas {
             std::process::exit(0);
         }
 
+        // 属性表导出 CSV（无头验证用）：RUSTATLAS_TABLE_CSV=<path>
+        if let Ok(out) = std::env::var("RUSTATLAS_TABLE_CSV") {
+            match state.selected_layer {
+                Some(id) => {
+                    if let Some(ds) = state.datasets.get(&id).cloned() {
+                        let sort = match state.table_sort {
+                            Some((lid, col, desc)) if lid == id => Some((col, desc)),
+                            _ => None,
+                        };
+                        let filter = atlas_core::expr::parse(&state.table_filter)
+                            .ok()
+                            .filter(|_| !state.table_filter.trim().is_empty());
+                        match crate::panes::export_table_csv(
+                            &ds,
+                            sort,
+                            filter.as_ref(),
+                            Path::new(&out),
+                        ) {
+                            Ok(n) => eprintln!("导出 CSV {out} · {n} 行"),
+                            Err(e) => eprintln!("导出 CSV 失败：{e}"),
+                        }
+                    }
+                }
+                None => eprintln!("没有选中图层，无法导出 CSV"),
+            }
+            std::process::exit(0);
+        }
+
         // 无头导出：`RUSTATLAS_EXPORT=out.png rustatlas 面.shp`
         if let Ok(out) = std::env::var("RUSTATLAS_EXPORT") {
             if state.project.elements.is_empty() {

@@ -1082,6 +1082,27 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
                 );
             }
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .small_button("导出 CSV")
+                .on_hover_text("导出当前看到的内容（含筛选与排序）")
+                .clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(format!("{}.csv", ds.name))
+                    .add_filter("CSV", &["csv"])
+                    .save_file()
+            {
+                // 这一行在 `let sort = ...` 之前，没法复用那个绑定
+                let cur_sort = match state.table_sort {
+                    Some((lid, col, desc)) if lid == id => Some((col, desc)),
+                    _ => None,
+                };
+                match export_table_csv(&ds, cur_sort, filter_expr.as_ref(), &path) {
+                    Ok(n) => state.push_log(format!("已导出 {n} 行到 {}", path.display())),
+                    Err(e) => state.push_log(e),
+                }
+            }
+        });
     });
     if let Some(e) = &filter_err {
         ui.label(
@@ -1245,6 +1266,47 @@ fn table_order(
         if desc { ord.reverse() } else { ord }
     });
     order
+}
+
+/// 把属性表**当前看到的样子**写成 CSV。
+///
+/// 顺序与筛选都跟着表走：屏幕上筛掉了哪些、按哪列排的，导出来就是那个子集和
+/// 那个顺序。另起一套「导出全部」只会让人对不上号 —— 表里明明只剩 4 行。
+///
+/// 第一列是原始序号（和表里一样），导出去还能对回地图上的要素。
+pub fn export_table_csv(
+    ds: &atlas_core::vector::VectorLayer,
+    sort: Option<(usize, bool)>,
+    filter: Option<&atlas_core::expr::Expr>,
+    path: &std::path::Path,
+) -> Result<usize, String> {
+    let order = table_order(ds, sort, filter);
+    // BOM：Excel 打开 UTF-8 无 BOM 的 CSV 会把中文当 GBK 读成乱码
+    let mut out = String::from("\u{feff}序号");
+    for f in &ds.fields {
+        out.push(',');
+        out.push_str(&csv_cell(&f.name));
+    }
+    out.push_str("\r\n");
+    for &i in &order {
+        out.push_str(&(i + 1).to_string());
+        for v in &ds.features[i].attrs {
+            out.push(',');
+            out.push_str(&csv_cell(&v.as_str()));
+        }
+        out.push_str("\r\n");
+    }
+    std::fs::write(path, out).map_err(|e| format!("写入 {} 失败：{e}", path.display()))?;
+    Ok(order.len())
+}
+
+/// 含逗号、引号、换行的值要用双引号包起来，内部引号翻倍。
+fn csv_cell(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
 }
 
 fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
@@ -2063,7 +2125,7 @@ fn c32(c: atlas_core::Rgba) -> Color32 {
 
 #[cfg(test)]
 mod table_tests {
-    use super::table_order;
+    use super::{csv_cell, table_order};
     use atlas_core::BBox;
     use atlas_core::vector::{AttrValue, Feature, FieldDef, FieldType, Geom, VectorLayer};
 
@@ -2141,6 +2203,16 @@ mod table_tests {
         let f = atlas_core::expr::parse("f0 > 1").unwrap();
         // 只剩 3 和 2，升序是 2 在前
         assert_eq!(table_order(&ds, Some((1, false)), Some(&f)), vec![2, 0]);
+    }
+
+    #[test]
+    fn csv_cell_quotes_only_when_needed() {
+        // 不含分隔符就别加引号：Excel 里带引号的数字会变成文本
+        assert_eq!(csv_cell("惠民新村"), "惠民新村");
+        assert_eq!(csv_cell("360"), "360");
+        assert_eq!(csv_cell("a,b"), "\"a,b\"");
+        assert_eq!(csv_cell("他说\"好\""), "\"他说\"\"好\"\"\"");
+        assert_eq!(csv_cell("第一行\n第二行"), "\"第一行\n第二行\"");
     }
 
     #[test]
