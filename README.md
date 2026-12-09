@@ -18,6 +18,10 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 
 8 页整本：[docs/atlas-sample.pdf](docs/atlas-sample.pdf)
 
+上面这本 PDF 用 MuPDF 独立渲染出来的第 4 页（每页围着一个覆盖层要素，图例按视野过滤）：
+
+![MuPDF 渲染的第 4 页](docs/pdf-mupdf-render.png)
+
 ## 已验证
 
 - **多页 PDF**：用 pymupdf（MuPDF，独立的第三方实现）严格模式检查——`is_repaired=False`，

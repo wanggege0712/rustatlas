@@ -70,6 +70,32 @@ impl RustAtlas {
             });
         }
 
+        // 覆盖层指定（无头验证/截图用）：RUSTATLAS_COVERAGE=面
+        //
+        // 不指定时覆盖层取"当前选中图层"，而无头启动选中的是最后导入的那一层，
+        // 于是想给面出页却变成了点。按名字点名最省事。
+        if let Some(id) = std::env::var("RUSTATLAS_COVERAGE").ok().and_then(|name| {
+            state
+                .project
+                .layers
+                .iter()
+                .find(|l| l.name == name)
+                .map(|l| l.id)
+        }) {
+            state.selected_layer = Some(id);
+            state.project.series.coverage = Some(id);
+            state.project.series.enabled = true;
+            // 地图框也得跟着换锁定图层。新建布局时它锁的是"当时选中的图层"
+            // （无头启动是最后导入的点），只换覆盖层的话，页面索引按面出，
+            // 地图框却还在画点。
+            if let Some(el) = state.project.elements.first_mut()
+                && let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
+            {
+                mf.focus = Some(id);
+            }
+            state.rebuild_pages();
+        }
+
         // 预置选择集（无头验证/截图用）：RUSTATLAS_SELECT=0,2,4
         if let Ok(v) = std::env::var("RUSTATLAS_SELECT") {
             // 不主动建布局：单独用时停在当前文档，正好看地图视图里的橙色选中框；
