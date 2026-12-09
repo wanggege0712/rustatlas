@@ -268,13 +268,8 @@ impl RustAtlas {
                     atlas_core::Symbology::Graduated { .. } => {}
                 }
             }
-            // 无头导出不走 ui()，等不到 ensure_icons，这里先读一次
-            match atlas_io::icon::read_icon(std::path::Path::new(&path)) {
-                Ok(img) => {
-                    state.icon_images.insert(path.clone(), img);
-                }
-                Err(e) => state.push_log(e),
-            }
+            // 无头导出不走 ui()，等不到每帧那次 ensure_icons
+            state.ensure_icon_images();
         }
 
         // 保存工程（无头验证用）：RUSTATLAS_SAVE_FILE=xxx.rustatlas

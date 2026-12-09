@@ -381,6 +381,9 @@ impl AppState {
         self.next_layer_id = project.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
         self.selected_layer = project.layers.first().map(|l| l.id);
         self.project = project;
+        // 打开工程后立刻装图标：无头导出不走 ui()，等不到每帧那次 ensure_icons，
+        // 而缺图标的点会整颗画不出来
+        self.ensure_icon_images();
         self.rebuild_pages();
 
         self.push_log(format!(
@@ -403,7 +406,11 @@ impl AppState {
     ///
     /// 每帧调一次，代价只是一次图层遍历 + HashMap 查表 —— 比在渲染路径上
     /// 反复读文件便宜得多。
-    pub fn ensure_icons(&mut self, ctx: &egui::Context) {
+    /// 把工程里引用到的图标像素读进来（不涉及纹理）。
+    ///
+    /// 导出和打开工程都只需要像素；只有屏幕预览才需要纹理。分开是因为无头导出
+    /// 根本跑不到 `ui()`，那里没有 `egui::Context` 可用。
+    pub fn ensure_icon_images(&mut self) {
         let mut need: Vec<String> = Vec::new();
         for layer in &self.project.layers {
             match &layer.symbology {
@@ -423,21 +430,37 @@ impl AppState {
             }
         }
         for path in need {
-            if self.icon_textures.contains_key(&path) {
+            if self.icon_images.contains_key(&path) {
                 continue;
             }
             match atlas_io::icon::read_icon(Path::new(&path)) {
                 Ok(img) => {
-                    let color = egui::ColorImage::from_rgba_unmultiplied(
-                        [img.w as usize, img.h as usize],
-                        &img.rgba,
-                    );
-                    let tex = ctx.load_texture(&path, color, egui::TextureOptions::LINEAR);
-                    self.icon_images.insert(path.clone(), img);
-                    self.icon_textures.insert(path, tex);
+                    self.icon_images.insert(path, img);
                 }
                 Err(e) => self.push_log(e),
             }
+        }
+    }
+
+    /// 补上缺失的图标纹理。每帧调一次：只遍历图层和两张表，比读文件便宜得多。
+    pub fn ensure_icons(&mut self, ctx: &egui::Context) {
+        self.ensure_icon_images();
+        let missing: Vec<String> = self
+            .icon_images
+            .keys()
+            .filter(|p| !self.icon_textures.contains_key(*p))
+            .cloned()
+            .collect();
+        for path in missing {
+            let Some(img) = self.icon_images.get(&path) else {
+                continue;
+            };
+            let color = egui::ColorImage::from_rgba_unmultiplied(
+                [img.w as usize, img.h as usize],
+                &img.rgba,
+            );
+            let tex = ctx.load_texture(&path, color, egui::TextureOptions::LINEAR);
+            self.icon_textures.insert(path, tex);
         }
     }
 
