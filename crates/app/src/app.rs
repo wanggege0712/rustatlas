@@ -172,6 +172,15 @@ impl RustAtlas {
             }
         }
 
+        // 经纬网（无头验证用）：RUSTATLAS_GRID=1
+        if std::env::var("RUSTATLAS_GRID").is_ok() {
+            for el in &mut state.project.elements {
+                if let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind {
+                    mf.grid = true;
+                }
+            }
+        }
+
         // 本地瓦片底图（无头用）：RUSTATLAS_TILES=<目录>，RUSTATLAS_TILE_Z 覆盖层级
         if let Ok(dir) = std::env::var("RUSTATLAS_TILES") {
             state.open_tiles(std::path::PathBuf::from(dir));

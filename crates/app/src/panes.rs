@@ -888,6 +888,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
             kind: ElementKind::MapFrame(MapFrame {
                 fit: MapFit::WholeCoverage { margin_pct: 0.02 },
                 border: true,
+                grid: false,
                 focus: None,
             }),
         },
@@ -1909,6 +1910,13 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
         ui.checkbox(&mut el.visible, RichText::new("可见").size(10.0));
         ui.checkbox(&mut el.locked, RichText::new("锁定").size(10.0));
     });
+
+    if let ElementKind::MapFrame(mf) = &mut el.kind {
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut mf.grid, RichText::new("经纬网").size(10.0))
+                .on_hover_text("内图廓经纬网 + 度分注记（Mercator 下经纬线都是直线）");
+        });
+    }
 
     if let ElementKind::Legend(l) = &mut el.kind {
         // 标题：留空即不画标题行（渲染那边把空串当 None）

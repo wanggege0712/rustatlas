@@ -691,6 +691,10 @@ pub struct TextElement {
 pub struct MapFrame {
     pub fit: MapFit,
     pub border: bool,
+    /// 画经纬网与边缘注记。默认关 —— 出图时多数人要干净底图，
+    /// 要坐标的是规整的图幅产品，按需打开。
+    #[serde(default)]
+    pub grid: bool,
     /// 只画这个图层；`None` 表示所有可见图层。
     /// 地图册的每页地图框最终会用它锁定覆盖层。
     pub focus: Option<LayerId>,
