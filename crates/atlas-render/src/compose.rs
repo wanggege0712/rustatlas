@@ -856,14 +856,34 @@ fn draw_overview(
     c.fill_rect(r, Rgba::rgb(0xFC, 0xFB, 0xF8));
     c.stroke_rect(r, BORDER, 0.6);
 
-    // 定位图层优先取地图框的 focus；拿不到就退回覆盖层 —— 有地图册就一定
-    // 有覆盖层，指示器至少能画出"这一页在整条线上的哪一段"。
-    let ds = focus
-        .and_then(|id| input.datasets.get(&id))
-        .or(input.coverage);
-    let Some(ds) = ds else {
+    // 索引图要回答的是"这一页在整条线上的哪一段"，所以画**所有可见矢量图层**：
+    // 只画地图框里那一个图层，管线本身反而看不见了 —— 而管线才是定位的参照物。
+    // 地图框的 focus 排最后画，保证它压在最上面。
+    let mut layers: Vec<&std::sync::Arc<atlas_core::vector::VectorLayer>> = Vec::new();
+    for l in input.project.layers.iter().filter(|l| l.visible) {
+        if let Some(ds) = input.datasets.get(&l.id)
+            && !layers.iter().any(|x| std::ptr::eq(x.as_ref(), ds.as_ref()))
+        {
+            layers.push(ds);
+        }
+    }
+    if layers.is_empty()
+        && let Some(cov) = input.coverage
+    {
+        layers.push(cov);
+    }
+    if layers.is_empty() {
         return;
-    };
+    }
+    if let Some(id) = focus
+        && let Some(ds) = input.datasets.get(&id)
+        && let Some(pos) = layers
+            .iter()
+            .position(|x| std::ptr::eq(x.as_ref(), ds.as_ref()))
+    {
+        let focused = layers.remove(pos);
+        layers.push(focused);
+    }
 
     // atlas-io 载入时已经把每个顶点转成经纬度了（`crs_wkt` 只作元信息保留），
     // 这里不能再 to_lonlat 一次 —— 那等于把经纬度当投影坐标再转一遍，得到
@@ -874,50 +894,58 @@ fn draw_overview(
     };
 
     // 先转一遍存下来，第二遍算包围盒和落笔时不必重复投影
-    let mut shapes: Vec<(atlas_core::GeometryKind, Vec<Vec<[f32; 2]>>)> =
-        Vec::with_capacity(ds.features.len());
+    let mut shapes: Vec<(atlas_core::GeometryKind, Vec<Vec<[f32; 2]>>)> = Vec::new();
     let (mut min_x, mut min_y) = (f32::INFINITY, f32::INFINITY);
     let (mut max_x, mut max_y) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
     // 个别顶点反投影后会变成 inf（跨带点最常见），留着会把整个包围盒撑成
     // ±inf，指示器就只剩一个空框。画不出来的顶点直接丢掉。
     let finite = |p: [f32; 2]| p[0].is_finite() && p[1].is_finite();
-    for f in &ds.features {
-        let rings: Vec<Vec<[f32; 2]>> = match &f.geom {
-            atlas_core::vector::Geom::Point(p) => {
-                let q = to_merc(*p);
-                if finite(q) { vec![vec![q]] } else { Vec::new() }
+    // 顶点预算：索引图是缩略图，画不下那么多细节，堆上去只是拖慢每页导出
+    const MAX_VERTS: usize = 60_000;
+    let mut verts = 0usize;
+    'layers: for ds in &layers {
+        for f in &ds.features {
+            if verts > MAX_VERTS {
+                break 'layers;
             }
-            atlas_core::vector::Geom::Line(pts) => {
-                let r: Vec<[f32; 2]> = pts
-                    .iter()
-                    .map(|p| to_merc(*p))
-                    .filter(|q| finite(*q))
-                    .collect();
-                if r.len() >= 2 { vec![r] } else { Vec::new() }
-            }
-            atlas_core::vector::Geom::Polygon(rings) => rings
-                .iter()
-                .map(|ring| {
-                    ring.iter()
+            let rings: Vec<Vec<[f32; 2]>> = match &f.geom {
+                atlas_core::vector::Geom::Point(p) => {
+                    let q = to_merc(*p);
+                    if finite(q) { vec![vec![q]] } else { Vec::new() }
+                }
+                atlas_core::vector::Geom::Line(pts) => {
+                    let r: Vec<[f32; 2]> = pts
+                        .iter()
                         .map(|p| to_merc(*p))
                         .filter(|q| finite(*q))
-                        .collect::<Vec<_>>()
-                })
-                .filter(|ring| ring.len() >= 3)
-                .collect(),
-        };
-        if rings.is_empty() {
-            continue;
-        }
-        for ring in &rings {
-            for p in ring {
-                min_x = min_x.min(p[0]);
-                min_y = min_y.min(p[1]);
-                max_x = max_x.max(p[0]);
-                max_y = max_y.max(p[1]);
+                        .collect();
+                    if r.len() >= 2 { vec![r] } else { Vec::new() }
+                }
+                atlas_core::vector::Geom::Polygon(rings) => rings
+                    .iter()
+                    .map(|ring| {
+                        ring.iter()
+                            .map(|p| to_merc(*p))
+                            .filter(|q| finite(*q))
+                            .collect::<Vec<_>>()
+                    })
+                    .filter(|ring| ring.len() >= 3)
+                    .collect(),
+            };
+            if rings.is_empty() {
+                continue;
             }
+            for ring in &rings {
+                for p in ring {
+                    min_x = min_x.min(p[0]);
+                    min_y = min_y.min(p[1]);
+                    max_x = max_x.max(p[0]);
+                    max_y = max_y.max(p[1]);
+                }
+            }
+            verts += rings.iter().map(|r| r.len()).sum::<usize>();
+            shapes.push((ds.kind, rings));
         }
-        shapes.push((ds.kind, rings));
     }
     if !min_x.is_finite() || max_x <= min_x || max_y <= min_y {
         return;
