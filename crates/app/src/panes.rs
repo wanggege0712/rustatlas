@@ -1010,7 +1010,12 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
     let body_ink = to_color32(atlas_core::Rgba::rgb(0x2E, 0x33, 0x39));
     let faint_ink = to_color32(atlas_core::Rgba::rgb(0x8A, 0x93, 0x9C));
 
-    // 表头固定在外层：行区要滚，表头跟着滚就没法看列名了
+    // 表头固定在外层：行区要滚，表头跟着滚就没法看列名了。
+    // 每列单独可点：点一下按该列排，再点切升降序。
+    let sort = match state.table_sort {
+        Some((lid, col, desc)) if lid == id => Some((col, desc)),
+        _ => None,
+    };
     let (head, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), row_h),
         egui::Sense::hover(),
@@ -1018,27 +1023,55 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
     {
         let p = ui.painter();
         p.rect_filled(head, 0, to_color32(atlas_core::Rgba::rgb(0xEC, 0xEA, 0xE5)));
-        p.text(
-            egui::pos2(head.left() + 4.0, head.center().y),
+    }
+    let mut new_sort: Option<(atlas_core::LayerId, usize, bool)> = None;
+    for (col, name) in std::iter::once("序号")
+        .chain(ds.fields.iter().map(|f| f.name.as_str()))
+        .enumerate()
+    {
+        let cell = egui::Rect::from_min_size(
+            egui::pos2(head.left() + cw * col as f32, head.top()),
+            egui::vec2(cw, row_h),
+        );
+        let resp = ui.interact(
+            cell,
+            ui.scope_id().with(("th", id, col)),
+            egui::Sense::click(),
+        );
+        let arrow = match sort {
+            Some((c, desc)) if c == col => {
+                if desc {
+                    " ▼"
+                } else {
+                    " ▲"
+                }
+            }
+            _ => "",
+        };
+        ui.painter().text(
+            egui::pos2(cell.left() + 4.0, cell.center().y),
             egui::Align2::LEFT_CENTER,
-            "序号",
+            format!("{name}{arrow}"),
             egui::FontId::proportional(9.5),
             head_ink,
         );
-        for (i, f) in ds.fields.iter().enumerate() {
-            p.text(
-                egui::pos2(head.left() + cw * (i + 1) as f32 + 4.0, head.center().y),
-                egui::Align2::LEFT_CENTER,
-                &f.name,
-                egui::FontId::proportional(9.5),
-                head_ink,
-            );
+        if resp.clicked() {
+            new_sort = Some(match sort {
+                Some((c, desc)) if c == col => (id, col, !desc),
+                _ => (id, col, false),
+            });
         }
+    }
+    if let Some(ns) = new_sort {
+        state.table_sort = Some(ns);
     }
 
     let selected = state.selection_of(id);
     let mut click: Option<(usize, bool)> = None;
     let n = ds.features.len();
+    // 显示顺序与数据顺序分开：序号列要显示元素在数据里的原始位置，
+    // 选中集也按原始下标存。只有"第几行显示谁"由 order 决定。
+    let order = table_order(&ds, sort);
     egui::ScrollArea::both()
         .id_salt(("attr_rows", id))
         .auto_shrink([false, false])
@@ -1046,7 +1079,8 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
             // `show_rows` 只给可见的那几十行，不必再判断可见性 ——
             // 之前套了一层 `is_rect_visible`，在嵌套滚动里它算不准，
             // 结果是整行被跳过、表格一片空白。
-            for i in range {
+            for row in range {
+                let i = order[row];
                 let (rect, resp) =
                     ui.allocate_exact_size(egui::vec2(total_w, row_h), egui::Sense::click());
                 let p = ui.painter();
@@ -1083,6 +1117,37 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
     if let Some((i, add)) = click {
         state.select_feature(id, i, add);
     }
+}
+
+/// 属性表的显示顺序。
+///
+/// 序号列（`col == 0`）不参与排序 —— 按它排等于还原原始顺序，那本来就该是
+/// "取消排序"的行为，不必为它专门写一条比较规则。
+fn table_order(ds: &atlas_core::vector::VectorLayer, sort: Option<(usize, bool)>) -> Vec<usize> {
+    let n = ds.features.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    let Some((col, desc)) = sort else {
+        return order;
+    };
+    if col == 0 || col > ds.fields.len() {
+        return order;
+    }
+    let field = col - 1;
+    order.sort_by(|&a, &b| {
+        let va = ds.features[a].attrs.get(field);
+        let vb = ds.features[b].attrs.get(field);
+        let ord = match (va.and_then(|v| v.as_f64()), vb.and_then(|v| v.as_f64())) {
+            // 两边都能当数字就按数值排：''10'' 不该排在 ''9'' 前面
+            (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+            // 否则按显示文本排
+            _ => va
+                .map(|v| v.as_str())
+                .unwrap_or_default()
+                .cmp(&vb.map(|v| v.as_str()).unwrap_or_default()),
+        };
+        if desc { ord.reverse() } else { ord }
+    });
+    order
 }
 
 fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
@@ -1880,4 +1945,86 @@ fn sep(ui: &mut Ui) {
 
 fn c32(c: atlas_core::Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+}
+
+#[cfg(test)]
+mod table_tests {
+    use super::table_order;
+    use atlas_core::BBox;
+    use atlas_core::vector::{AttrValue, Feature, FieldDef, FieldType, Geom, VectorLayer};
+
+    fn layer(rows: &[&[AttrValue]]) -> VectorLayer {
+        let ncol = rows.first().map(|r| r.len()).unwrap_or(0);
+        VectorLayer {
+            name: "t".into(),
+            kind: atlas_core::GeometryKind::Point,
+            fields: (0..ncol)
+                .map(|i| FieldDef {
+                    name: format!("f{i}"),
+                    ty: FieldType::Float,
+                })
+                .collect(),
+            features: rows
+                .iter()
+                .map(|r| Feature {
+                    attrs: r.to_vec(),
+                    geom: Geom::Point([0.0, 0.0]),
+                    bbox: BBox::new(0.0, 0.0, 0.0, 0.0),
+                })
+                .collect(),
+            bbox: BBox::new(0.0, 0.0, 0.0, 0.0),
+            crs_name: String::new(),
+            crs_wkt: None,
+            source: std::path::PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn numeric_ascending() {
+        let ds = layer(&[
+            &[AttrValue::Num(3.0)],
+            &[AttrValue::Num(1.0)],
+            &[AttrValue::Num(2.0)],
+        ]);
+        assert_eq!(table_order(&ds, Some((1, false))), vec![1, 2, 0]);
+    }
+
+    #[test]
+    fn numeric_descending() {
+        let ds = layer(&[
+            &[AttrValue::Num(3.0)],
+            &[AttrValue::Num(1.0)],
+            &[AttrValue::Num(2.0)],
+        ]);
+        assert_eq!(table_order(&ds, Some((1, true))), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn numeric_not_lexicographic() {
+        // 10 要排在 9 后面，不能按字符串比
+        let ds = layer(&[&[AttrValue::Num(10.0)], &[AttrValue::Num(9.0)]]);
+        assert_eq!(table_order(&ds, Some((1, false))), vec![1, 0]);
+    }
+
+    #[test]
+    fn text_sorts_by_display() {
+        let ds = layer(&[
+            &[AttrValue::Str("乙".into())],
+            &[AttrValue::Str("甲".into())],
+        ]);
+        let out = table_order(&ds, Some((1, false)));
+        assert_eq!(out.len(), 2);
+        assert_ne!(out[0], out[1]);
+    }
+
+    #[test]
+    fn index_column_or_bad_column_keeps_order() {
+        let ds = layer(&[&[AttrValue::Num(2.0)], &[AttrValue::Num(1.0)]]);
+        // 序号列
+        assert_eq!(table_order(&ds, Some((0, false))), vec![0, 1]);
+        // 不存在的列
+        assert_eq!(table_order(&ds, Some((9, false))), vec![0, 1]);
+        // 没排序
+        assert_eq!(table_order(&ds, None), vec![0, 1]);
+    }
 }

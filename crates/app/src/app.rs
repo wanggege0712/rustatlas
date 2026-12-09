@@ -161,6 +161,17 @@ impl RustAtlas {
             }
         }
 
+        // 属性表排序（无头截图用）：RUSTATLAS_TABLE_SORT=1:asc|desc
+        if let Ok(spec) = std::env::var("RUSTATLAS_TABLE_SORT") {
+            let mut it = spec.split(':');
+            if let Some(col) = it.next().and_then(|c| c.trim().parse::<usize>().ok())
+                && let Some(lid) = state.selected_layer
+            {
+                let desc = it.next().map(|d| d.trim() == "desc").unwrap_or(false);
+                state.table_sort = Some((lid, col, desc));
+            }
+        }
+
         // 打开属性表（无头截图用）：RUSTATLAS_TABLE=1
         if std::env::var("RUSTATLAS_TABLE").is_ok() {
             state.show_table = true;

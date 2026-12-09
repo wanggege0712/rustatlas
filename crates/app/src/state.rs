@@ -133,6 +133,11 @@ pub struct AppState {
     pub pending_command: Option<&'static str>,
     /// 底部属性表是否展开。
     pub show_table: bool,
+    /// 属性表排序：(图层, 列下标, 是否降序)。列 0 表示序号列。
+    ///
+    /// 带上图层 id 是为了换图层时自动失效 —— 否则换个图层还按上一层的列号排，
+    /// 列数不够时会指到不存在的字段。
+    pub table_sort: Option<(LayerId, usize, bool)>,
     /// 点符号图标的像素数据。导出端按路径取用。
     pub icon_images: std::collections::HashMap<String, atlas_core::IconImage>,
     /// 同一批图标在屏幕端用的纹理。
@@ -187,6 +192,7 @@ impl AppState {
             export_job: None,
             pending_command: None,
             show_table: false,
+            table_sort: None,
             icon_images: std::collections::HashMap::new(),
             icon_textures: std::collections::HashMap::new(),
             selection: std::collections::BTreeMap::new(),
