@@ -483,9 +483,13 @@ fn legend_bottom_limit(input: &ComposeInput, el: &Element, k: f32, page_h_mm: f3
         if !other.visible || other.id == el.id {
             continue;
         }
-        // 只认"整块在图例底边之下"的元素；横向是否重叠不管 ——
-        // 压在正下方的东西，横向不重叠也不该撞上。
-        if other.rect.y >= (my_bottom - 0.01) as f64 {
+        // 两个条件都要：整块在图例底边之下，且横向有重叠。
+        // 只按纵向判断的话，右下角一个不相干的小标签也会把图例按住不放，
+        // 于是明明有空间却去缩字号，字越缩越小。
+        let below = other.rect.y >= (my_bottom - 0.01) as f64;
+        let overlaps_x =
+            other.rect.x < el.rect.x + el.rect.w && other.rect.x + other.rect.w > el.rect.x;
+        if below && overlaps_x {
             limit_mm = limit_mm.min(other.rect.y as f32);
         }
     }
@@ -508,7 +512,10 @@ fn draw_legend(
     let swatch = [10.0 * k, 6.0 * k];
 
     // 先量后画：两遍测量，避免边画边改高度。
-    const MAX_ROWS: usize = 14;
+    // 只是个防爆上限（防止病态的成千上万类），不是排版上限 ——
+    // 能显示多少行由框高和下面的等比缩放决定。设成 14 的话，缩放明明还能
+    // 挤出空间，却先被这个常量截掉了。
+    const MAX_ROWS: usize = 64;
     // 每行连高度一起存下来：`c.measure` 借的是 `&self`，留到绘制阶段再量
     // 就会和 `&mut self` 的落笔打架。
     let mut rows: Vec<LegendRow> = Vec::new();
