@@ -82,7 +82,10 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
                 stats.features += draw_map_frame(c, input, mf, r).features;
             }
             ElementKind::Text(t) => draw_text(c, input, t, r),
-            ElementKind::Legend(l) => draw_legend(c, input, l, r, page_focus, main_extent),
+            ElementKind::Legend(l) => {
+                let limit = legend_bottom_limit(input, el, c.px_per_mm(), h_mm as f32);
+                draw_legend(c, input, l, r, page_focus, main_extent, limit)
+            }
             ElementKind::ScaleBar => {
                 let info = main_frame.map(|(_, e, w)| (e, w));
                 draw_scale_bar(c, input, r, info);
@@ -468,6 +471,27 @@ type LegendRow = (
     f32,
 );
 
+/// 图例最多能画到哪。
+///
+/// 取两者较小：页面可用底边，以及"图例正下方最近的可见元素"的上沿。
+/// 只看页面底边是不够的 —— 图例长高会直接压到比例尺和页脚上。
+fn legend_bottom_limit(input: &ComposeInput, el: &Element, k: f32, page_h_mm: f32) -> f32 {
+    // 版面是毫米的 f64，画布是像素的 f32，只在这一处换算
+    let my_bottom = (el.rect.y + el.rect.h) as f32;
+    let mut limit_mm = page_h_mm - input.page.margin_mm as f32;
+    for other in &input.project.elements {
+        if !other.visible || other.id == el.id {
+            continue;
+        }
+        // 只认"整块在图例底边之下"的元素；横向是否重叠不管 ——
+        // 压在正下方的东西，横向不重叠也不该撞上。
+        if other.rect.y >= (my_bottom - 0.01) as f64 {
+            limit_mm = limit_mm.min(other.rect.y as f32);
+        }
+    }
+    limit_mm * k
+}
+
 fn draw_legend(
     c: &mut dyn Canvas,
     input: &ComposeInput,
@@ -475,6 +499,7 @@ fn draw_legend(
     r: RectPx,
     focus: Option<atlas_core::LayerId>,
     extent: Option<atlas_core::BBox>,
+    bottom_limit: f32,
 ) {
     let k = c.px_per_mm();
     let size = pt_to_px(l.font_size_pt, k);
@@ -574,7 +599,25 @@ fn draw_legend(
         .collect();
     let content_h = col_h.iter().cloned().fold(0.0f32, f32::max);
     let title_h = title.as_ref().map(|(_, h)| *h).unwrap_or(0.0);
-    let box_h = (content_h + title_h + pad * 2.0).min(r.h);
+    // 内容装得下就贴着内容收缩，装不下就往下长，最多长到下方元素的上沿。
+    // 早先是 .min(r.h)，内容一多就把后几个图层压没了。
+    let grow_to = (bottom_limit - r.y).max(r.h);
+    let need_h = content_h + title_h + pad * 2.0;
+    // 长到顶还装不下，就整体等比缩小（字号、行距、色块一起缩）。
+    // 13 行（8 类 + 线 + 点）在 56mm 的框里本来装不下，靠截断的话后两个图层
+    // 直接消失；缩到 0.62 倍仍放得下，只是小一号。
+    let sc = if need_h > grow_to {
+        (grow_to / need_h).clamp(0.62, 1.0)
+    } else {
+        1.0
+    };
+    let box_h = (need_h * sc).min(grow_to);
+    // 下面所有度量都乘 sc：缩放在这一处生效，其余绘制代码不必知道
+    let size = size * sc;
+    let title_size = title_size * sc;
+    let title_h = title_h * sc;
+    let pad = pad * sc;
+    let swatch = [swatch[0] * sc, swatch[1] * sc];
     let rect = RectPx::new(r.x, r.y, r.w, box_h);
     c.fill_rect(rect, Rgba::new(255, 255, 255, 235));
     c.stroke_rect(rect, BORDER, 0.6);
@@ -601,7 +644,7 @@ fn draw_legend(
         let mut hit_bottom = false;
         for block in col {
             for (text, sw, color, h) in block {
-                let h = *h;
+                let h = *h * sc;
                 if y + h > rect.bottom() - pad * 0.5 {
                     // 装不下就留个记号。直接 break 的话后面几个图层凭空消失，
                     // 看图的人会以为这版数据里根本没有那些图层。
