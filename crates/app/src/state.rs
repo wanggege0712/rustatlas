@@ -114,6 +114,10 @@ pub struct AppState {
     pub basemap: usize,
     /// 影像底图（一张，垫在所有图层下面）。
     pub basemap_image: Option<atlas_core::Basemap>,
+    /// 本地瓦片底图。`Arc` 是为了能整块挪进导出线程，导出时要跨线程共享。
+    pub tiles: Option<std::sync::Arc<atlas_render::tiles::TileSet>>,
+    /// 瓦片纹理，按图片指针索引。换目录或换层级后要清空。
+    pub tile_tex: std::collections::HashMap<usize, egui::TextureHandle>,
     /// 底图的 egui 纹理；`basemap_image` 变了就置空，下一帧重建。
     pub basemap_tex: Option<egui::TextureHandle>,
     pub basemap_open: bool,
@@ -200,6 +204,8 @@ impl AppState {
             icon_textures: std::collections::HashMap::new(),
             selection: std::collections::BTreeMap::new(),
             basemap_image: None,
+            tiles: None,
+            tile_tex: std::collections::HashMap::new(),
             basemap_tex: None,
             frame_times: VecDeque::with_capacity(64),
             project,
@@ -597,6 +603,49 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
 }
 
 impl AppState {
+    /// 挂上一个本地瓦片目录。
+    ///
+    /// 默认层级按"整幅数据在该层占多少张瓦片"挑，避免一打开就是空白或者卡死。
+    pub fn open_tiles(&mut self, dir: std::path::PathBuf) {
+        let levels = atlas_render::tiles::TileSet::zoom_levels(&dir);
+        if levels.is_empty() {
+            self.push_log(format!("{} 里没有按层级编号的子目录", dir.display()));
+            return;
+        }
+        // 用所有图层的外包算，没图层就退回全球，至少不 panic
+        let mut extent = atlas_core::BBox::new(f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for ds in self.datasets.values() {
+            extent.union(&atlas_render::lonlat_bbox_to_merc(&ds.bbox));
+        }
+        if !extent.is_valid() {
+            extent = atlas_core::BBox::new(0.0, 0.0, 1.0, 1.0);
+        }
+        let z = atlas_render::tiles::best_zoom(&levels, &extent, 64);
+        self.tiles = Some(std::sync::Arc::new(atlas_render::tiles::TileSet::new(
+            dir.clone(),
+            z,
+        )));
+        self.tile_tex.clear();
+        // 瓦片和影像底图叠在一起只会互相遮挡，挂瓦片就把影像收起来
+        self.basemap = 0;
+        self.basemap_image = None;
+        self.basemap_tex = None;
+        self.push_log(format!(
+            "瓦片底图：{}（z={z}，可选 {levels:?}）",
+            dir.display()
+        ));
+    }
+
+    pub fn set_tiles_zoom(&mut self, z: u8) {
+        if let Some(t) = &self.tiles {
+            self.tiles = Some(std::sync::Arc::new(atlas_render::tiles::TileSet::new(
+                t.dir.clone(),
+                z,
+            )));
+            self.tile_tex.clear();
+        }
+    }
+
     /// 读一张 GeoTIFF 当底图。失败时返回错误给调用方记日志。
     pub fn load_basemap(&mut self, path: &std::path::Path) -> Result<(), String> {
         let bm = atlas_io::raster::read_geotiff(path)?;

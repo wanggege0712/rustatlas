@@ -80,8 +80,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             }
         }
 
-        let entry = state.current_page();
-        let coverage = state.coverage_dataset();
+        // 复制一份页面条目：下面要 `&mut state.tile_tex`，只要还借着 state
+        // 整体，borrow checker 就不让动别的字段。
+        let entry = state.current_page().cloned();
+        let coverage = state.coverage_dataset().cloned();
 
         let input = ComposeInput {
             page: &state.project.page,
@@ -90,17 +92,24 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             page_no: state.page_cursor,
             page_count: state.page_total().max(1),
             atlas_name: &state.project.meta.title,
-            page_name: entry.map(|e| e.label.as_str()),
+            page_name: entry.as_ref().map(|e| e.label.as_str()),
             guides: true,
-            page_entry: entry,
-            coverage,
+            page_entry: entry.as_ref(),
+            coverage: coverage.as_ref(),
             basemap: state.basemap_image.as_ref(),
+            tiles: state.tiles.as_deref(),
         };
         // 纹理表 clone 一份再挂：TextureHandle 内部是 Arc，clone 很便宜，
         // 但能在 canvas 借用它的同时继续用 &mut state
         let icons = state.icon_textures.clone();
+        let tile_tex = if state.tiles.is_some() {
+            Some(&mut state.tile_tex)
+        } else {
+            None
+        };
         let mut canvas = EguiCanvas::new(&painter, geom.origin, geom.px_per_mm, (geom.w, geom.h))
             .with_basemap(state.basemap_tex.as_ref())
+            .with_tiles(Some(ui.ctx()), tile_tex)
             .with_icons(Some(&icons));
         compose(&input, &mut canvas);
     }

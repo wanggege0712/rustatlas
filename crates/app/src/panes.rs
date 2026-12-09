@@ -365,6 +365,43 @@ fn layers_panel(ui: &mut Ui, state: &mut AppState) {
                         }
                     });
             });
+            // 瓦片和上面那张影像底图是两套来源，挂瓦片会把影像收起来（见 open_tiles）
+            ui.horizontal(|ui| {
+                ui.add_space(22.0);
+                if ui.small_button("瓦片目录…").clicked()
+                    && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                {
+                    state.open_tiles(dir);
+                }
+                match state.tiles.clone() {
+                    Some(t) => {
+                        let name = t
+                            .dir
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| t.dir.display().to_string());
+                        ui.label(RichText::new(name).size(9.5).color(TEXT_WEAK));
+                        let mut z = t.z;
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut z)
+                                    .range(0..=22)
+                                    .speed(0.2)
+                                    .prefix("z="),
+                            )
+                            .changed()
+                        {
+                            state.set_tiles_zoom(z);
+                        }
+                        if ui.small_button("×").on_hover_text("去掉瓦片底图").clicked() {
+                            state.tiles = None;
+                        }
+                    }
+                    None => {
+                        ui.label(RichText::new("未加载").size(9.5).color(TEXT_FAINT));
+                    }
+                }
+            });
         }
     });
 }

@@ -91,6 +91,39 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         }
     }
 
+    // 瓦片底图：位置换算复用 `TileSet::pieces` + `basemap_uv`，和导出一模一样。
+    // 纹理按图片指针缓存，否则每帧都要重传几十张。
+    if let Some(ts) = state.tiles.clone() {
+        let v = View {
+            extent: state.doc().extent,
+            screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
+        };
+        for piece in ts.pieces(&v.extent) {
+            let Some((uv, dst)) = atlas_render::basemap_uv(&piece.bbox, &v) else {
+                continue;
+            };
+            let key = std::sync::Arc::as_ptr(&piece.img) as usize;
+            let tex = state.tile_tex.entry(key).or_insert_with(|| {
+                let img = egui::ColorImage::from_rgb(
+                    [piece.img.w as usize, piece.img.h as usize],
+                    &piece.img.rgb,
+                );
+                ui.ctx()
+                    .load_texture(format!("tile-{key:x}"), img, Default::default())
+            });
+            let r = egui::Rect::from_min_size(
+                egui::pos2(dst.x, dst.y),
+                egui::vec2(dst.w.max(0.0), dst.h.max(0.0)),
+            );
+            painter.image(
+                tex.id(),
+                r,
+                egui::Rect::from_min_max(egui::pos2(uv[0], uv[1]), egui::pos2(uv[2], uv[3])),
+                egui::Color32::WHITE,
+            );
+        }
+    }
+
     {
         // 画布原点取 (0,0)、px_per_mm 取 1：`View::to_screen` 已经给出绝对屏幕坐标。
         // 地图视图里也可能有图片点符号，纹理表同样 clone 一份挂上
@@ -102,6 +135,14 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             (rect.width(), rect.height()),
         )
         .with_basemap(state.basemap_tex.as_ref())
+        .with_tiles(
+            Some(ui.ctx()),
+            if state.tiles.is_some() {
+                Some(&mut state.tile_tex)
+            } else {
+                None
+            },
+        )
         .with_icons(Some(&icon_map));
         let picked: Vec<(atlas_core::LayerId, usize)> = state
             .selection

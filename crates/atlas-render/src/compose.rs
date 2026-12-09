@@ -32,6 +32,8 @@ pub struct ComposeInput<'a> {
     pub coverage: Option<&'a Arc<VectorLayer>>,
     /// 影像底图（垫在地图框最下面）。
     pub basemap: Option<&'a atlas_core::Basemap>,
+    /// 本地 XYZ 瓦片底图。和 `basemap` 互斥使用：同时给会叠着画。
+    pub tiles: Option<&'a crate::tiles::TileSet>,
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -163,6 +165,9 @@ fn draw_map_frame(
     };
     if let Some(bm) = input.basemap {
         draw_basemap(c, bm, &view);
+    }
+    if let Some(ts) = input.tiles {
+        draw_tiles(c, ts, &view);
     }
     let layers = focus_layers(input, mf.focus);
     let drawn = mapview::draw(c, &view, &layers, input.datasets, &opts, &[]);
@@ -318,6 +323,20 @@ fn draw_basemap(c: &mut dyn Canvas, bm: &atlas_core::Basemap, view: &View) {
         return;
     };
     c.image(&bm.rgb, bm.width, bm.height, uv, dst);
+}
+
+/// 按瓦片逐张贴进地图框。
+///
+/// 每张瓦片当作一张独立影像铺：`basemap_uv` 已经把"只部分重叠"处理好了，
+/// 边缘瓦片会被裁到框内，不必自己做裁剪。
+fn draw_tiles(c: &mut dyn Canvas, set: &crate::tiles::TileSet, view: &View) {
+    for piece in set.pieces(&view.extent) {
+        if let Some((uv, dst)) = crate::basemap_uv(&piece.bbox, view) {
+            // 指针当 key：TileSet 里每张图只解码一次，指针稳定，正好当纹理 id
+            let key = std::sync::Arc::as_ptr(&piece.img) as usize;
+            c.image_keyed(key, &piece.img.rgb, piece.img.w, piece.img.h, uv, dst);
+        }
+    }
 }
 
 /// 当前页要素的轮廓。只描边、不填充，颜色取与分类色板明显区分的一档。

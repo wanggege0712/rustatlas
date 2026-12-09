@@ -31,6 +31,8 @@ pub struct ExportPage<'a> {
     pub page_entry: Option<&'a PageEntry>,
     pub coverage: Option<&'a Arc<VectorLayer>>,
     pub basemap: Option<&'a atlas_core::Basemap>,
+    /// 本地 XYZ 瓦片底图；与 `basemap` 二选一。
+    pub tiles: Option<&'a crate::tiles::TileSet>,
     /// 点符号图标（按文件路径索引）。
     pub icons: Option<&'a std::collections::HashMap<String, atlas_core::IconImage>>,
 }
@@ -86,6 +88,7 @@ pub fn export_png(
         page_entry: page.page_entry,
         coverage: page.coverage,
         basemap: page.basemap,
+        tiles: page.tiles,
     };
     compose(&input, &mut canvas);
     canvas.save_png(path)?;
@@ -113,6 +116,7 @@ pub fn export_pdf(
     pages: &PageIndex,
     coverage: Option<&Arc<VectorLayer>>,
     basemap: Option<&atlas_core::Basemap>,
+    tiles: Option<&crate::tiles::TileSet>,
     icons: Option<&HashMap<String, atlas_core::IconImage>>,
     mut on_page: impl FnMut(usize, usize),
 ) -> Result<PdfReport, String> {
@@ -151,6 +155,7 @@ pub fn export_pdf(
             page_entry: *entry,
             coverage,
             basemap,
+            tiles,
         };
         // 不再自己 clear：compose 开头会清屏。页面底色只留一处定义，
         // 否则哪天改成米色，这里和 compose 里必须同步改，漏一处就出白边。

@@ -145,6 +145,13 @@ pub trait Canvas {
     /// 地图框常常只覆盖影像的一部分，靠 uv 裁剪，不必先切图。
     fn image(&mut self, rgb: &[u8], w: u32, h: u32, uv: [f32; 4], dst: RectPx);
 
+    /// 同一张图会被反复画（瓦片底图每帧几十上百次），屏幕端需要按 `key`
+    /// 复用纹理，否则每帧都要重新上传。导出端直接画像素，忽略 `key`。
+    fn image_keyed(&mut self, key: usize, rgb: &[u8], w: u32, h: u32, uv: [f32; 4], dst: RectPx) {
+        let _ = key;
+        self.image(rgb, w, h, uv, dst);
+    }
+
     fn push_clip(&mut self, r: RectPx);
     fn pop_clip(&mut self);
 }

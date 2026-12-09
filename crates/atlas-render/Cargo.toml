@@ -9,5 +9,5 @@ description = "渲染管线：Canvas 抽象、符号化、图例、文本与地�
 [dependencies]
 atlas-core.workspace = true
 fontdue = "0.9.5"
-image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 tiny-skia = "0.12.0"

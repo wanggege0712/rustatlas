@@ -17,6 +17,9 @@ pub struct EguiCanvas<'a> {
     basemap_tex: Option<&'a egui::TextureHandle>,
     /// 点符号图标的纹理，按文件路径索引。
     icons: Option<&'a std::collections::HashMap<String, egui::TextureHandle>>,
+    /// 瓦片纹理，按图片指针索引；`ctx` 为空时不上传（无头截图走不到这里）。
+    tile_tex: Option<&'a mut std::collections::HashMap<usize, egui::TextureHandle>>,
+    ctx: Option<&'a egui::Context>,
 }
 
 impl<'a> EguiCanvas<'a> {
@@ -29,7 +32,20 @@ impl<'a> EguiCanvas<'a> {
             size: size_px,
             basemap_tex: None,
             icons: None,
+            tile_tex: None,
+            ctx: None,
         }
+    }
+
+    /// 挂上瓦片纹理表与上下文；不挂时 `image_keyed` 退回单张底图那条路。
+    pub fn with_tiles(
+        mut self,
+        ctx: Option<&'a egui::Context>,
+        tex: Option<&'a mut std::collections::HashMap<usize, egui::TextureHandle>>,
+    ) -> Self {
+        self.ctx = ctx;
+        self.tile_tex = tex;
+        self
     }
 
     /// 挂上图标纹理表；没挂时 `icon_image` 静默跳过。
@@ -81,6 +97,32 @@ impl Canvas for EguiCanvas<'_> {
     fn image(&mut self, _rgb: &[u8], _w: u32, _h: u32, uv: [f32; 4], dst: RectPx) {
         let Some(tex) = self.basemap_tex else {
             return;
+        };
+        let r = egui::Rect::from_min_size(
+            self.pos([dst.x, dst.y]),
+            egui::vec2(dst.w.max(0.0), dst.h.max(0.0)),
+        );
+        let uvr = egui::Rect::from_min_max(egui::pos2(uv[0], uv[1]), egui::pos2(uv[2], uv[3]));
+        self.painter().image(tex.id(), r, uvr, egui::Color32::WHITE);
+    }
+
+    fn image_keyed(&mut self, key: usize, rgb: &[u8], w: u32, h: u32, uv: [f32; 4], dst: RectPx) {
+        let (Some(ctx), Some(_)) = (self.ctx, self.tile_tex.as_deref()) else {
+            self.image(rgb, w, h, uv, dst);
+            return;
+        };
+        // 取/建纹理这段单独成块：TextureHandle 内部是 Arc，clone 很便宜，
+        // 借完就让出 `&mut self`，后面画的时候还要用它。
+        let tex = {
+            let map = self.tile_tex.as_deref_mut().expect("上面已确认");
+            map.entry(key).or_insert_with(|| {
+                let img = egui::ColorImage::from_rgb([w as usize, h as usize], rgb);
+                ctx.load_texture(format!("tile-{key:x}"), img, Default::default())
+            });
+            match map.get(&key) {
+                Some(t) => t.clone(),
+                None => return,
+            }
         };
         let r = egui::Rect::from_min_size(
             self.pos([dst.x, dst.y]),

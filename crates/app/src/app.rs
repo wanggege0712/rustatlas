@@ -172,6 +172,16 @@ impl RustAtlas {
             }
         }
 
+        // 本地瓦片底图（无头用）：RUSTATLAS_TILES=<目录>，RUSTATLAS_TILE_Z 覆盖层级
+        if let Ok(dir) = std::env::var("RUSTATLAS_TILES") {
+            state.open_tiles(std::path::PathBuf::from(dir));
+            if let Ok(z) = std::env::var("RUSTATLAS_TILE_Z")
+                && let Ok(z) = z.trim().parse::<u8>()
+            {
+                state.set_tiles_zoom(z);
+            }
+        }
+
         // 属性表筛选（无头截图用）：RUSTATLAS_TABLE_FILTER="顺序 > 5"
         if let Ok(f) = std::env::var("RUSTATLAS_TABLE_FILTER") {
             state.table_filter = f;
@@ -323,6 +333,7 @@ impl RustAtlas {
                 &state.page_index,
                 coverage,
                 state.basemap_image.as_ref(),
+                state.tiles.as_deref(),
                 Some(&state.icon_images),
                 |_, _| {},
             ) {
@@ -344,6 +355,7 @@ impl RustAtlas {
                 page_entry: state.current_page(),
                 coverage: state.coverage_dataset(),
                 basemap: state.basemap_image.as_ref(),
+                tiles: state.tiles.as_deref(),
                 icons: Some(&state.icon_images),
             };
             match atlas_render::export::export_png(
@@ -465,6 +477,7 @@ impl RustAtlas {
             page_entry: self.state.current_page(),
             coverage: self.state.coverage_dataset(),
             basemap: self.state.basemap_image.as_ref(),
+            tiles: self.state.tiles.as_deref(),
             icons: Some(&self.state.icon_images),
         };
         match atlas_render::export::export_png(
@@ -500,6 +513,7 @@ impl RustAtlas {
         let pages = self.state.page_index.clone();
         let coverage = self.state.coverage_dataset().cloned();
         let basemap = self.state.basemap_image.clone();
+        let tiles = self.state.tiles.clone();
         // 图标数据跟着线程走：导出在线程里跑，不能借 self
         let icons = self.state.icon_images.clone();
         let dpi = f32::from(self.state.project.page.dpi);
@@ -514,6 +528,7 @@ impl RustAtlas {
                 &pages,
                 coverage.as_ref(),
                 basemap.as_ref(),
+                tiles.as_deref(),
                 Some(&icons),
                 |i, n| {
                     let _ = tx.send(crate::state::ExportMsg::Progress(i, n));
