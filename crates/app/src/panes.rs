@@ -1018,6 +1018,22 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
                 Err(e) => filter_err = Some(e),
             }
         }
+        if let Some(f) = &filter_expr {
+            let hit = (0..ds.features.len()).filter(|&i| f.eval(&ds, i)).count();
+            let total = ds.features.len();
+            ui.label(
+                RichText::new(format!("命中 {hit} / {total}"))
+                    .size(9.0)
+                    .color(if hit == 0 { TEXT_FAINT } else { TEXT_WEAK }),
+            );
+            if hit == 0 {
+                ui.label(
+                    RichText::new("没有要素满足条件")
+                        .size(9.0)
+                        .color(to_color32(atlas_core::Rgba::rgb(0xC0, 0x39, 0x2B))),
+                );
+            }
+        }
     });
     if let Some(e) = &filter_err {
         ui.label(
