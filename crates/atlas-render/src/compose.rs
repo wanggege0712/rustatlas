@@ -521,7 +521,8 @@ fn draw_legend(
     let mut rows: Vec<LegendRow> = Vec::new();
     // 标题不参与分列：它是整张图例的表头，压到左列第一行会让右列凭空矮一截，
     // 而且看起来像"图例"这个词只属于左列那几个图层。
-    let title = l.title.as_ref().map(|t| {
+    // 空串等同于「不要标题」：界面上清空输入框后不该还留一条空行占高度
+    let title = l.title.as_ref().filter(|t| !t.trim().is_empty()).map(|t| {
         let h = c.measure(t, title_size).1 * 1.35;
         (t.clone(), h)
     });

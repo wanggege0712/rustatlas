@@ -1001,6 +1001,32 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
         });
     });
 
+    // 筛选：复用页面查询那套表达式，学一次两处都能用
+    let mut filter_err: Option<String> = None;
+    let mut filter_expr: Option<atlas_core::expr::Expr> = None;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("筛选").size(9.5).color(TEXT_FAINT));
+        ui.add(
+            egui::TextEdit::singleline(&mut state.table_filter)
+                .hint_text("如 人口 > 100")
+                .desired_width(200.0)
+                .font(egui::TextStyle::Small),
+        );
+        if !state.table_filter.trim().is_empty() {
+            match atlas_core::expr::parse(&state.table_filter) {
+                Ok(e) => filter_expr = Some(e),
+                Err(e) => filter_err = Some(e),
+            }
+        }
+    });
+    if let Some(e) = &filter_err {
+        ui.label(
+            RichText::new(format!("表达式有误：{e}"))
+                .size(9.0)
+                .color(to_color32(atlas_core::Rgba::rgb(0xC0, 0x39, 0x2B))),
+        );
+    }
+
     let row_h = 17.0;
     let ncol = ds.fields.len() + 1;
     // 小字号下 76px 大约能放四个汉字，再窄就认不出字段了
@@ -1068,14 +1094,14 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
 
     let selected = state.selection_of(id);
     let mut click: Option<(usize, bool)> = None;
-    let n = ds.features.len();
     // 显示顺序与数据顺序分开：序号列要显示元素在数据里的原始位置，
     // 选中集也按原始下标存。只有"第几行显示谁"由 order 决定。
-    let order = table_order(&ds, sort);
+    let order = table_order(&ds, sort, filter_expr.as_ref());
+    let shown = order.len();
     egui::ScrollArea::both()
         .id_salt(("attr_rows", id))
         .auto_shrink([false, false])
-        .show_rows(ui, row_h, n, |ui, range| {
+        .show_rows(ui, row_h, shown, |ui, range| {
             // `show_rows` 只给可见的那几十行，不必再判断可见性 ——
             // 之前套了一层 `is_rect_visible`，在嵌套滚动里它算不准，
             // 结果是整行被跳过、表格一片空白。
@@ -1123,9 +1149,16 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
 ///
 /// 序号列（`col == 0`）不参与排序 —— 按它排等于还原原始顺序，那本来就该是
 /// "取消排序"的行为，不必为它专门写一条比较规则。
-fn table_order(ds: &atlas_core::vector::VectorLayer, sort: Option<(usize, bool)>) -> Vec<usize> {
+fn table_order(
+    ds: &atlas_core::vector::VectorLayer,
+    sort: Option<(usize, bool)>,
+    filter: Option<&atlas_core::expr::Expr>,
+) -> Vec<usize> {
     let n = ds.features.len();
-    let mut order: Vec<usize> = (0..n).collect();
+    // 先过滤再排序：反过来只是多算了被滤掉那几行的比较
+    let mut order: Vec<usize> = (0..n)
+        .filter(|&i| filter.is_none_or(|f| f.eval(ds, i)))
+        .collect();
     let Some((col, desc)) = sort else {
         return order;
     };
@@ -1752,6 +1785,16 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
     });
 
     if let ElementKind::Legend(l) = &mut el.kind {
+        // 标题：留空即不画标题行（渲染那边把空串当 None）
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("标题").size(9.5).color(TEXT_FAINT));
+            let title = l.title.get_or_insert_with(String::new);
+            ui.add(
+                egui::TextEdit::singleline(title)
+                    .hint_text("留空则不显示")
+                    .desired_width(140.0),
+            );
+        });
         ui.horizontal(|ui| {
             ui.add(
                 egui::DragValue::new(&mut l.font_size_pt)
@@ -1986,7 +2029,7 @@ mod table_tests {
             &[AttrValue::Num(1.0)],
             &[AttrValue::Num(2.0)],
         ]);
-        assert_eq!(table_order(&ds, Some((1, false))), vec![1, 2, 0]);
+        assert_eq!(table_order(&ds, Some((1, false)), None), vec![1, 2, 0]);
     }
 
     #[test]
@@ -1996,14 +2039,14 @@ mod table_tests {
             &[AttrValue::Num(1.0)],
             &[AttrValue::Num(2.0)],
         ]);
-        assert_eq!(table_order(&ds, Some((1, true))), vec![0, 2, 1]);
+        assert_eq!(table_order(&ds, Some((1, true)), None), vec![0, 2, 1]);
     }
 
     #[test]
     fn numeric_not_lexicographic() {
         // 10 要排在 9 后面，不能按字符串比
         let ds = layer(&[&[AttrValue::Num(10.0)], &[AttrValue::Num(9.0)]]);
-        assert_eq!(table_order(&ds, Some((1, false))), vec![1, 0]);
+        assert_eq!(table_order(&ds, Some((1, false)), None), vec![1, 0]);
     }
 
     #[test]
@@ -2012,19 +2055,31 @@ mod table_tests {
             &[AttrValue::Str("乙".into())],
             &[AttrValue::Str("甲".into())],
         ]);
-        let out = table_order(&ds, Some((1, false)));
+        let out = table_order(&ds, Some((1, false)), None);
         assert_eq!(out.len(), 2);
         assert_ne!(out[0], out[1]);
+    }
+
+    #[test]
+    fn filter_drops_rows_before_sorting() {
+        let ds = layer(&[
+            &[AttrValue::Num(3.0)],
+            &[AttrValue::Num(1.0)],
+            &[AttrValue::Num(2.0)],
+        ]);
+        let f = atlas_core::expr::parse("f0 > 1").unwrap();
+        // 只剩 3 和 2，升序是 2 在前
+        assert_eq!(table_order(&ds, Some((1, false)), Some(&f)), vec![2, 0]);
     }
 
     #[test]
     fn index_column_or_bad_column_keeps_order() {
         let ds = layer(&[&[AttrValue::Num(2.0)], &[AttrValue::Num(1.0)]]);
         // 序号列
-        assert_eq!(table_order(&ds, Some((0, false))), vec![0, 1]);
+        assert_eq!(table_order(&ds, Some((0, false)), None), vec![0, 1]);
         // 不存在的列
-        assert_eq!(table_order(&ds, Some((9, false))), vec![0, 1]);
+        assert_eq!(table_order(&ds, Some((9, false)), None), vec![0, 1]);
         // 没排序
-        assert_eq!(table_order(&ds, None), vec![0, 1]);
+        assert_eq!(table_order(&ds, None, None), vec![0, 1]);
     }
 }

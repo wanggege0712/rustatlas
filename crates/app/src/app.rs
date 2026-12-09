@@ -172,6 +172,11 @@ impl RustAtlas {
             }
         }
 
+        // 属性表筛选（无头截图用）：RUSTATLAS_TABLE_FILTER="顺序 > 5"
+        if let Ok(f) = std::env::var("RUSTATLAS_TABLE_FILTER") {
+            state.table_filter = f;
+        }
+
         // 打开属性表（无头截图用）：RUSTATLAS_TABLE=1
         if std::env::var("RUSTATLAS_TABLE").is_ok() {
             state.show_table = true;

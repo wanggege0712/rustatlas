@@ -138,6 +138,8 @@ pub struct AppState {
     /// 带上图层 id 是为了换图层时自动失效 —— 否则换个图层还按上一层的列号排，
     /// 列数不够时会指到不存在的字段。
     pub table_sort: Option<(LayerId, usize, bool)>,
+    /// 属性表筛选表达式（复用页面查询那套语法）。
+    pub table_filter: String,
     /// 点符号图标的像素数据。导出端按路径取用。
     pub icon_images: std::collections::HashMap<String, atlas_core::IconImage>,
     /// 同一批图标在屏幕端用的纹理。
@@ -193,6 +195,7 @@ impl AppState {
             pending_command: None,
             show_table: false,
             table_sort: None,
+            table_filter: String::new(),
             icon_images: std::collections::HashMap::new(),
             icon_textures: std::collections::HashMap::new(),
             selection: std::collections::BTreeMap::new(),
