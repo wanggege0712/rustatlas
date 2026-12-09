@@ -261,7 +261,14 @@ impl AppState {
             visible: true,
             expanded: ds.features.len() <= 12,
             symbology,
-            source: SourceRef::File(path.display().to_string()),
+            // 存绝对路径：工程文件常和数据不在同一个目录，存相对路径的话
+            // 换个工作目录打开就找不到 shp，地图框是空的还不报错。
+            source: SourceRef::File(
+                std::path::absolute(path)
+                    .unwrap_or_else(|_| path.to_path_buf())
+                    .display()
+                    .to_string(),
+            ),
             feature_count: ds.features.len(),
             min_scale: None,
             max_scale: None,
@@ -294,6 +301,71 @@ impl AppState {
         self.selected_layer = Some(id);
         self.zoom_to_layer(id);
         Ok(id)
+    }
+
+    /// 把工程存成 JSON。
+    ///
+    /// 只存"工程"，不存要素几何 —— 图层用 `source` 记着 shp 路径，打开时重新读。
+    /// 存几何会让文件从几十 KB 涨到几百 MB，而且几何本来就是外部数据的副本。
+    pub fn save_project(&self, path: &Path) -> Result<(), String> {
+        let json =
+            serde_json::to_string_pretty(&self.project).map_err(|e| format!("序列化失败：{e}"))?;
+        std::fs::write(path, json).map_err(|e| format!("写入 {} 失败：{e}", path.display()))?;
+        Ok(())
+    }
+
+    /// 读工程，并按 `source` 把矢量数据重新装回来。
+    ///
+    /// 数据按**原来图层的 id** 挂回去，而不是让 `load_vector` 新开一层 ——
+    /// 否则打开一次工程就多出一套同名图层，样式全都挂在没人看的那份上。
+    pub fn open_project(&mut self, path: &Path) -> Result<(), String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
+        let project: atlas_core::Project =
+            serde_json::from_str(&text).map_err(|e| format!("解析工程失败：{e}"))?;
+
+        self.datasets.clear();
+        self.selection.clear();
+        self.page_index = atlas_core::PageIndex::default();
+        self.page_cursor = 1;
+
+        let mut loaded = 0usize;
+        let mut failed = Vec::new();
+        for layer in &project.layers {
+            let id = layer.id;
+            match &layer.source {
+                atlas_core::SourceRef::File(p) => match read_shapefile(Path::new(p)) {
+                    Ok(ds) => {
+                        self.datasets.insert(id, Arc::new(ds));
+                        loaded += 1;
+                    }
+                    Err(e) => failed.push(format!("{p}：{e}")),
+                },
+                // 内建示例数据不进工程文件：用户存下来的一定是自己的 shp。
+                atlas_core::SourceRef::Builtin(_) => {}
+                atlas_core::SourceRef::None => {}
+            }
+        }
+
+        self.next_layer_id = project.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
+        self.selected_layer = project.layers.first().map(|l| l.id);
+        self.project = project;
+        self.rebuild_pages();
+
+        self.push_log(format!(
+            "已打开工程：{} 个图层，{} 份数据{}",
+            self.project.layers.len(),
+            loaded,
+            if failed.is_empty() {
+                String::new()
+            } else {
+                format!("（{} 份没读到：{}）", failed.len(), failed.join("；"))
+            }
+        ));
+        if !failed.is_empty() {
+            return Err(format!("{} 份数据没读到", failed.len()));
+        }
+        Ok(())
     }
 
     pub fn zoom_to_layer(&mut self, id: LayerId) {

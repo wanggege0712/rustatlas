@@ -54,6 +54,15 @@ impl RustAtlas {
             }
         }
 
+        // 打开工程（无头验证用）：RUSTATLAS_OPEN=xxx.rustatlas
+        // 放在最前面：后面的 LAYOUT/SELECT/PALETTE 等都在它之上改。
+        if let Ok(path) = std::env::var("RUSTATLAS_OPEN") {
+            match state.open_project(std::path::Path::new(&path)) {
+                Ok(()) => {}
+                Err(e) => state.push_log(format!("打开工程失败：{e}")),
+            }
+        }
+
         // 截图/回归时直接进版式视图，省掉一次点击。
         if std::env::var("RUSTATLAS_LAYOUT").is_ok() {
             crate::panes::open_layout(&mut state);
@@ -238,6 +247,15 @@ impl RustAtlas {
             state.page_cursor = n.max(1);
         }
 
+        // 保存工程（无头验证用）：RUSTATLAS_SAVE_FILE=xxx.rustatlas
+        // 必须放在最后：前面所有 env 都在改样式和版面，早存就漏。
+        if let Ok(path) = std::env::var("RUSTATLAS_SAVE_FILE") {
+            match state.save_project(std::path::Path::new(&path)) {
+                Ok(()) => state.push_log(format!("工程已保存：{path}")),
+                Err(e) => state.push_log(format!("保存失败：{e}")),
+            }
+        }
+
         // 无头导出整本：`RUSTATLAS_EXPORT_PDF=out.pdf rustatlas 面.shp`
         if let Ok(out) = std::env::var("RUSTATLAS_EXPORT_PDF") {
             if state.project.elements.is_empty() {
@@ -338,6 +356,40 @@ impl RustAtlas {
         self.state.status.frame_ms = avg;
         self.state.status.fps = if avg > 0.01 { 1000.0 / avg } else { 0.0 };
         self.state.status.gpu_jobs = 0;
+    }
+
+    fn save_project_dialog(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("RustAtlas 工程", &["rustatlas"])
+            .set_file_name("project.rustatlas")
+            .save_file()
+        else {
+            return;
+        };
+        match self.state.save_project(&path) {
+            Ok(()) => {
+                self.state
+                    .push_log(format!("工程已保存：{}", path.display()));
+                self.state.status.message = "工程已保存".to_owned();
+                self.state.project.meta.title = self.state.project.meta.title.clone();
+            }
+            Err(e) => self.state.push_log(e),
+        }
+    }
+
+    fn open_project_dialog(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("RustAtlas 工程", &["rustatlas"])
+            .pick_file()
+        else {
+            return;
+        };
+        match self.state.open_project(&path) {
+            Ok(()) => {
+                self.state.status.message = format!("已打开 {}", path.display());
+            }
+            Err(e) => self.state.push_log(e),
+        }
     }
 
     fn export_png_dialog(&mut self) {
@@ -512,6 +564,8 @@ impl RustAtlas {
     fn dispatch(&mut self, cmd: &'static str) {
         match cmd {
             "data.add" | "data.add_vector" => self.import_dialog(),
+            "project.save" | "project.save_as" | "project.pack" => self.save_project_dialog(),
+            "project.open" | "project.recent" => self.open_project_dialog(),
             "export.map" | "export.image" => self.export_png_dialog(),
             "export.pdf" => self.export_pdf_dialog(),
             // 页面查询与系列设置都在版式视图的右栏里，按钮只是把视图带过去。

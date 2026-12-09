@@ -45,12 +45,8 @@ fn engineering() -> Vec<Group> {
         .large(Item::large(icons::FLOPPY_DISK, "保存", "project.save"))
         .large(Item::large(icons::COPY, "另存为", "project.save_as"))
         .row(&[Item::small(icons::NOTEBOOK, "打包工程", "project.pack")]);
-    let recent = Group::new("最近")
-        .row(&[Item::small(
-            icons::LIST_BULLETS,
-            "最近打开",
-            "project.recent",
-        )])
+    let recent = Group::new("工程")
+        .row(&[Item::small(icons::LIST_BULLETS, "打开工程", "project.open")])
         .row(&[Item::small(icons::GEAR, "选项", "app.options")]);
     vec![create, save, recent]
 }

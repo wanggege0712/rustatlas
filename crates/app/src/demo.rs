@@ -32,7 +32,7 @@ pub fn demo_project() -> Project {
             breaks: vec![140.0, 23.6e6, 69.6e6, 163.0e6, 328.2e6, 1.4e9],
             colors: POP_COLORS.to_vec(),
         },
-        source: SourceRef::Builtin("countries"),
+        source: SourceRef::Builtin("countries".to_owned()),
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
@@ -46,7 +46,7 @@ pub fn demo_project() -> Project {
         visible: true,
         expanded: false,
         symbology: Symbology::Single(Symbol::polygon(Rgba::rgb(0xA9, 0xC8, 0xDE))),
-        source: SourceRef::Builtin("lakes"),
+        source: SourceRef::Builtin("lakes".to_owned()),
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
@@ -60,7 +60,7 @@ pub fn demo_project() -> Project {
         visible: true,
         expanded: false,
         symbology: Symbology::Single(Symbol::line(Rgba::rgb(0x7F, 0xA8, 0xC9), 1.0)),
-        source: SourceRef::Builtin("rivers"),
+        source: SourceRef::Builtin("rivers".to_owned()),
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,
@@ -78,7 +78,7 @@ pub fn demo_project() -> Project {
             breaks: vec![0.0, 5.0e6, 15.0e6, 4.0e7],
             colors: CITY_COLORS.to_vec(),
         },
-        source: SourceRef::Builtin("places"),
+        source: SourceRef::Builtin("places".to_owned()),
         feature_count: 0, // 启动时由数据集回填
         min_scale: None,
         max_scale: None,

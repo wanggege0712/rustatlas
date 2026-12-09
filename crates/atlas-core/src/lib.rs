@@ -14,7 +14,7 @@ pub type ElementId = u64;
 
 // ------------------------------------------------------------------ 颜色
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Rgba {
     pub r: u8,
     pub g: u8,
@@ -63,7 +63,7 @@ impl Rgba {
 
 // ------------------------------------------------------------------ 包围盒
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BBox {
     pub min_x: f64,
     pub min_y: f64,
@@ -186,7 +186,7 @@ impl BBox {
 ///
 /// 管线图上的起止点、告知牌、风向标、摄像头本来就该长得不一样 ——
 /// 全是实心圆点的话，图例只能靠文字区分，看图的人得逐个回去对。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PointShape {
     #[default]
     Circle,
@@ -221,7 +221,7 @@ impl PointShape {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Symbol {
     pub fill: Rgba,
     pub stroke: Rgba,
@@ -275,7 +275,7 @@ impl Symbol {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GeometryKind {
     Point,
     Line,
@@ -292,14 +292,14 @@ impl GeometryKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Category {
     pub value: String,
     pub label: String,
     pub symbol: Symbol,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Symbology {
     Single(Symbol),
     Categorized {
@@ -313,7 +313,7 @@ pub enum Symbology {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LegendKind {
     Point,
     Line,
@@ -330,7 +330,7 @@ impl From<GeometryKind> for LegendKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LegendItem {
     pub label: String,
     /// 与 `Symbology::key_for` 同源的标识，用来按"图上真有的类别"过滤图例。
@@ -439,15 +439,15 @@ pub fn compact_number(v: f64) -> String {
 
 // ------------------------------------------------------------------ 图层
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SourceRef {
     /// 编译进二进制的示例数据集。
-    Builtin(&'static str),
+    Builtin(String),
     File(String),
     None,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Layer {
     pub id: LayerId,
     pub name: String,
@@ -471,7 +471,7 @@ impl Layer {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LayerGroup {
     pub id: LayerId,
     pub name: String,
@@ -482,14 +482,14 @@ pub struct LayerGroup {
 
 // ------------------------------------------------------------------ 页面
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Orientation {
     Portrait,
     Landscape,
 }
 
 /// 页面外框。地图册成品普遍带一圈装饰边，纯白页面显得像草稿。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PageBorder {
     #[default]
     None,
@@ -499,7 +499,7 @@ pub enum PageBorder {
     Zigzag,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PageSetup {
     pub width_mm: f64,
     pub height_mm: f64,
@@ -539,7 +539,7 @@ impl PageSetup {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ProjectMeta {
     pub title: String,
     pub author: String,
@@ -549,7 +549,7 @@ pub struct ProjectMeta {
 
 // ------------------------------------------------------------------ 地图系列
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MapFit {
     /// 按当前页要素的包围盒，`margin_pct` 为外扩比例。
     FeatureExtent {
@@ -567,7 +567,7 @@ pub enum MapFit {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum PageQuery {
     All,
     Selection(Vec<usize>),
@@ -575,13 +575,13 @@ pub enum PageQuery {
     ValueList(Vec<String>),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SortKey {
     pub field: String,
     pub ascending: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MapSeries {
     pub enabled: bool,
     pub coverage: Option<LayerId>,
@@ -606,7 +606,7 @@ impl Default for MapSeries {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PageEntry {
     pub feature: usize,
     pub key: String,
@@ -614,7 +614,7 @@ pub struct PageEntry {
     pub page_no: u32,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct PageIndex {
     pub pages: Vec<PageEntry>,
     /// 页面查询的告警（表达式写错之类）。界面直接显示这一句，
@@ -626,7 +626,7 @@ pub struct PageIndex {
 
 // ------------------------------------------------------------------ 元素
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RectMm {
     pub x: f64,
     pub y: f64,
@@ -640,21 +640,21 @@ impl RectMm {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TextSpan {
     Literal(String),
     /// `[% ... %]` 里的表达式源文本。
     Expr(String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TextAlign {
     Left,
     Center,
     Right,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TextElement {
     pub spans: Vec<TextSpan>,
     pub font_size_pt: f32,
@@ -663,7 +663,7 @@ pub struct TextElement {
     pub align: TextAlign,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MapFrame {
     pub fit: MapFit,
     pub border: bool,
@@ -672,14 +672,14 @@ pub struct MapFrame {
     pub focus: Option<LayerId>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LegendElement {
     pub title: Option<String>,
     pub font_size_pt: f32,
     pub columns: u8,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ElementKind {
     MapFrame(MapFrame),
     Legend(LegendElement),
@@ -689,7 +689,7 @@ pub enum ElementKind {
     Overview,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Element {
     pub id: ElementId,
     pub name: String,
@@ -705,7 +705,7 @@ pub struct Element {
 /// 影像底图：一张已配准的 RGB 影像 + 它的经纬度范围。
 ///
 /// 底图不进图层树：它没有符号化、不参与图例，只是垫在最下面的背景。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Basemap {
     pub name: String,
     pub width: u32,
@@ -716,7 +716,7 @@ pub struct Basemap {
     pub rgb: Vec<u8>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Project {
     pub version: u32,
     pub meta: ProjectMeta,

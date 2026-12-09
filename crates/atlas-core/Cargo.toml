@@ -7,3 +7,4 @@ authors.workspace = true
 description = "数据模型、页面索引、表达式与投影封装。不依赖任何 GUI。"
 
 [dependencies]
+serde.workspace = true

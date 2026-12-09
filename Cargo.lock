@@ -385,6 +385,9 @@ dependencies = [
 [[package]]
 name = "atlas-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "atlas-export"
