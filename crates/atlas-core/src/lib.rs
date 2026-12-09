@@ -239,10 +239,15 @@ pub struct Symbol {
     pub width: f32,
     pub radius: f32,
     /// 只对点几何有意义；面、线忽略。
+    ///
+    /// `serde(default)`：这两个字段是后加的，早先存的工程文件里没有它们，
+    /// 不给默认值就整个读不进来。
+    #[serde(default)]
     pub shape: PointShape,
     /// 点符号的图标文件。有值时优先于 `shape`，按图片缩放绘制。
     ///
     /// 内置形状能覆盖管线图上的常见点位，但"告知牌"这类专用符号只能靠图片。
+    #[serde(default)]
     pub icon: Option<String>,
     /// 虚线 `(实线段, 空白段)`，单位 pt（随 dpi 缩放）。`None` = 实线。
     /// 高后果区边界这类"范围线"普遍用粗虚线，实线会被当成管线本身。
@@ -524,6 +529,7 @@ pub struct PageSetup {
     pub orientation: Orientation,
     pub margin_mm: f64,
     pub dpi: u16,
+    #[serde(default)]
     pub border: PageBorder,
 }
 
@@ -699,7 +705,14 @@ pub struct LegendElement {
     ///
     /// 图例里 10×6 mm 的方块在 A4 上偏小，缩到 0.6 倍又会糊；给一个可调倍数
     /// 比再开几个字段直白。
+    #[serde(default = "default_symbol_scale")]
     pub symbol_scale: f32,
+}
+
+/// 老工程文件里没有 `symbol_scale`，缺省按 1 倍读 —— `f32` 的 0.0 会让图例
+/// 里的符号缩成一个点。
+fn default_symbol_scale() -> f32 {
+    1.0
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

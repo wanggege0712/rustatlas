@@ -91,7 +91,7 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
                 draw_scale_bar(c, input, r, info);
             }
             ElementKind::NorthArrow => draw_north_arrow(c, r),
-            ElementKind::Overview => draw_overview_placeholder(c, r),
+            ElementKind::Overview => draw_overview(c, input, r, main_extent, page_focus),
         }
         stats.elements += 1;
     }
@@ -821,18 +821,136 @@ fn draw_north_arrow(c: &mut dyn Canvas, r: RectPx) {
     );
 }
 
-fn draw_overview_placeholder(c: &mut dyn Canvas, r: RectPx) {
+/// 定位指示器：整层轮廓 + 当前页红框。
+///
+/// 数据本身是源坐标（可能是 3 度带），地图框的 extent 是 Mercator —— 两者不能
+/// 直接混算，所以先把每个顶点转到 Mercator，再统一缩放。顶点数只有几十上百个，
+/// 逐点转的开销可以忽略。
+fn draw_overview(
+    c: &mut dyn Canvas,
+    input: &ComposeInput,
+    r: RectPx,
+    main_extent: Option<atlas_core::BBox>,
+    focus: Option<atlas_core::LayerId>,
+) {
     let k = c.px_per_mm();
-    c.fill_rect(r, Rgba::new(255, 255, 255, 200));
+    c.fill_rect(r, Rgba::rgb(0xFC, 0xFB, 0xF8));
     c.stroke_rect(r, BORDER, 0.6);
-    let size = pt_to_px(7.0, k);
-    c.text(
-        "定位指示器（M6）",
-        [r.x + 2.0 * k, r.y + 2.0 * k],
-        size,
-        BORDER,
-        Anchor::Start,
+
+    // 定位图层优先取地图框的 focus；拿不到就退回覆盖层 —— 有地图册就一定
+    // 有覆盖层，指示器至少能画出"这一页在整条线上的哪一段"。
+    let ds = focus
+        .and_then(|id| input.datasets.get(&id))
+        .or(input.coverage);
+    let Some(ds) = ds else {
+        return;
+    };
+
+    // atlas-io 载入时已经把每个顶点转成经纬度了（`crs_wkt` 只作元信息保留），
+    // 这里不能再 to_lonlat 一次 —— 那等于把经纬度当投影坐标再转一遍，得到
+    // 一堆非有限值，包围盒判定直接失败，指示器就成了一个空框。
+    let to_merc = |p: [f64; 2]| -> [f32; 2] {
+        let [x, y] = crate::project(p[0], p[1]);
+        [x as f32, y as f32]
+    };
+
+    // 先转一遍存下来，第二遍算包围盒和落笔时不必重复投影
+    let mut shapes: Vec<(atlas_core::GeometryKind, Vec<Vec<[f32; 2]>>)> =
+        Vec::with_capacity(ds.features.len());
+    let (mut min_x, mut min_y) = (f32::INFINITY, f32::INFINITY);
+    let (mut max_x, mut max_y) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+    // 个别顶点反投影后会变成 inf（跨带点最常见），留着会把整个包围盒撑成
+    // ±inf，指示器就只剩一个空框。画不出来的顶点直接丢掉。
+    let finite = |p: [f32; 2]| p[0].is_finite() && p[1].is_finite();
+    for f in &ds.features {
+        let rings: Vec<Vec<[f32; 2]>> = match &f.geom {
+            atlas_core::vector::Geom::Point(p) => {
+                let q = to_merc(*p);
+                if finite(q) { vec![vec![q]] } else { Vec::new() }
+            }
+            atlas_core::vector::Geom::Line(pts) => {
+                let r: Vec<[f32; 2]> = pts
+                    .iter()
+                    .map(|p| to_merc(*p))
+                    .filter(|q| finite(*q))
+                    .collect();
+                if r.len() >= 2 { vec![r] } else { Vec::new() }
+            }
+            atlas_core::vector::Geom::Polygon(rings) => rings
+                .iter()
+                .map(|ring| {
+                    ring.iter()
+                        .map(|p| to_merc(*p))
+                        .filter(|q| finite(*q))
+                        .collect::<Vec<_>>()
+                })
+                .filter(|ring| ring.len() >= 3)
+                .collect(),
+        };
+        if rings.is_empty() {
+            continue;
+        }
+        for ring in &rings {
+            for p in ring {
+                min_x = min_x.min(p[0]);
+                min_y = min_y.min(p[1]);
+                max_x = max_x.max(p[0]);
+                max_y = max_y.max(p[1]);
+            }
+        }
+        shapes.push((ds.kind, rings));
+    }
+    if !min_x.is_finite() || max_x <= min_x || max_y <= min_y {
+        return;
+    }
+
+    // 等比缩放并居中：指示器要能一眼看出形状，拉伸变形就失去意义
+    let pad = 1.6 * k;
+    let inner = RectPx::new(
+        r.x + pad,
+        r.y + pad,
+        (r.w - 2.0 * pad).max(1.0),
+        (r.h - 2.0 * pad).max(1.0),
     );
+    let sx = inner.w / (max_x - min_x);
+    let sy = inner.h / (max_y - min_y);
+    let s = sx.min(sy);
+    let ox = inner.x + (inner.w - (max_x - min_x) * s) * 0.5;
+    let oy = inner.y + (inner.h - (max_y - min_y) * s) * 0.5;
+    // Mercator 的 y 往上，屏幕往下
+    let map = |p: [f32; 2]| -> [f32; 2] { [ox + (p[0] - min_x) * s, oy + (max_y - p[1]) * s] };
+
+    c.push_clip(inner);
+    let line = Rgba::rgb(0x8F, 0x99, 0xA6);
+    for (kind, rings) in &shapes {
+        match kind {
+            atlas_core::GeometryKind::Point => {
+                if let Some(p) = rings.first().and_then(|r| r.first()) {
+                    c.fill_circle(map(*p), 1.1 * k, Rgba::rgb(0x7E, 0x8A, 0x99));
+                }
+            }
+            atlas_core::GeometryKind::Line => {
+                let pts: Vec<[f32; 2]> = rings[0].iter().map(|p| map(*p)).collect();
+                c.stroke_line(&pts, line, 0.8);
+            }
+            atlas_core::GeometryKind::Polygon => {
+                let rings: Vec<Vec<[f32; 2]>> = rings
+                    .iter()
+                    .map(|r| r.iter().map(|p| map(*p)).collect())
+                    .collect();
+                c.stroke_poly(&rings, line, 0.6);
+            }
+        }
+    }
+
+    // 当前页视野：红框，和地图上的"选中"用同一个色，不另造一套语义
+    if let Some(e) = main_extent {
+        let a = map([e.min_x as f32, e.max_y as f32]);
+        let b = map([e.max_x as f32, e.min_y as f32]);
+        let box_r = RectPx::new(a[0], a[1], (b[0] - a[0]).max(1.0), (b[1] - a[1]).max(1.0));
+        c.stroke_rect(box_r, Rgba::rgb(0xC0, 0x39, 0x2B), 1.4);
+    }
+    c.pop_clip();
 }
 
 /// 页面尺规：给版式视图画 mm 刻度用。

@@ -894,6 +894,16 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
             z: 4,
             kind: ElementKind::NorthArrow,
         },
+        // 右下角与地图框右边缘齐平，和图例同一行高起，下方给页脚留出余地
+        Element {
+            id: 7,
+            name: "定位指示器".to_string(),
+            rect: RectMm::new(134.0, 208.0, 64.0, 56.0),
+            visible: true,
+            locked: false,
+            z: 5,
+            kind: ElementKind::Overview,
+        },
         text_element(
             6,
             "页脚",
