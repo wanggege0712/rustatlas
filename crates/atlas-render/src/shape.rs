@@ -39,6 +39,34 @@ pub fn ring(shape: PointShape, ctr: [f32; 2], r: f32) -> Vec<[f32; 2]> {
             let rr = r * 1.2;
             vec![[cx, cy - rr], [cx + rr, cy], [cx, cy + rr], [cx - rr, cy]]
         }
+        PointShape::Warning => {
+            // 警示符的轮廓就是个三角，和 Triangle 同一套顶点
+            let rr = r * 1.25;
+            (0..3)
+                .map(|i| {
+                    let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 3.0;
+                    [cx + rr * a.cos(), cy + rr * a.sin()]
+                })
+                .collect()
+        }
+        PointShape::Cross => {
+            let arm = r * 1.05;
+            let w = r * 0.38;
+            vec![
+                [cx - w, cy - arm],
+                [cx + w, cy - arm],
+                [cx + w, cy - w],
+                [cx + arm, cy - w],
+                [cx + arm, cy + w],
+                [cx + w, cy + w],
+                [cx + w, cy + arm],
+                [cx - w, cy + arm],
+                [cx - w, cy + w],
+                [cx - arm, cy + w],
+                [cx - arm, cy - w],
+                [cx - w, cy - w],
+            ]
+        }
     }
 }
 
@@ -65,6 +93,23 @@ pub fn draw_point(
     if has_stroke {
         c.stroke_poly(&rings, stroke, stroke_w);
     }
+    if shape == PointShape::Warning {
+        // 感叹号用描边色画：警示牌是黄底黑边黑符，这里跟着用户的描边色走
+        let ink = if stroke.a > 0 { stroke } else { fill };
+        // 小尺寸下（图例里的符号只有 2 mm 半径）竖线和点会糊成一团，
+        // 小于 3px 就只留一个点，轮廓还能认出来是警示符。
+        if r >= 3.0 {
+            let bar = (r * 0.17).max(1.0);
+            c.stroke_line(
+                &[[ctr[0], ctr[1] - r * 0.42], [ctr[0], ctr[1] + r * 0.06]],
+                ink,
+                bar,
+            );
+            c.fill_circle([ctr[0], ctr[1] + r * 0.36], (r * 0.11).max(0.8), ink);
+        } else {
+            c.fill_circle([ctr[0], ctr[1] + r * 0.10], (r * 0.26).max(0.9), ink);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +122,9 @@ mod tests {
         assert_eq!(ring(PointShape::Square, [0.0, 0.0], 5.0).len(), 4);
         assert_eq!(ring(PointShape::Triangle, [0.0, 0.0], 5.0).len(), 3);
         assert_eq!(ring(PointShape::Diamond, [0.0, 0.0], 5.0).len(), 4);
+        // 警示符复用三角轮廓，十字是 12 个顶点
+        assert_eq!(ring(PointShape::Warning, [0.0, 0.0], 5.0).len(), 3);
+        assert_eq!(ring(PointShape::Cross, [0.0, 0.0], 5.0).len(), 12);
         // 圆不给顶点：走 fill_circle
         assert!(ring(PointShape::Circle, [0.0, 0.0], 5.0).is_empty());
     }
@@ -92,6 +140,8 @@ mod tests {
             PointShape::Square,
             PointShape::Triangle,
             PointShape::Diamond,
+            PointShape::Warning,
+            PointShape::Cross,
         ] {
             for p in ring(shape, [0.0, 0.0], 4.0) {
                 let d = (p[0] * p[0] + p[1] * p[1]).sqrt();

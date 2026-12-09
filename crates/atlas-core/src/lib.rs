@@ -193,6 +193,10 @@ pub enum PointShape {
     Square,
     Triangle,
     Diamond,
+    /// 警示三角：三角轮廓外加一个感叹号
+    Warning,
+    /// 十字：风向标、交叉口这类点位
+    Cross,
 }
 
 impl PointShape {
@@ -202,6 +206,8 @@ impl PointShape {
             Self::Square => "方块",
             Self::Triangle => "三角",
             Self::Diamond => "菱形",
+            Self::Warning => "警示",
+            Self::Cross => "十字",
         }
     }
 }

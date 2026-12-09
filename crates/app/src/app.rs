@@ -121,6 +121,8 @@ impl RustAtlas {
                 "square" => Some(atlas_core::PointShape::Square),
                 "triangle" => Some(atlas_core::PointShape::Triangle),
                 "diamond" => Some(atlas_core::PointShape::Diamond),
+                "warning" => Some(atlas_core::PointShape::Warning),
+                "cross" => Some(atlas_core::PointShape::Cross),
                 _ => None,
             }
         }) {
