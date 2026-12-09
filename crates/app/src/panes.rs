@@ -86,6 +86,7 @@ fn home() -> Vec<Group> {
         ]);
     let view = Group::new("视图")
         .large(Item::large(icons::ARROWS_OUT, "全图", "view.zoom_all"))
+        .large(Item::large(icons::TABLE, "属性表", "view.table"))
         .row(&[
             Item::small(icons::ZOOM_IN, "放大", "view.zoom_in"),
             Item::small(icons::ZOOM_OUT, "缩小", "view.zoom_out"),
@@ -962,6 +963,126 @@ fn feature_attrs_panel(ui: &mut Ui, state: &AppState) {
                         });
                 });
         });
+}
+
+/// 底部的属性表：列出当前选中图层的全部要素。
+///
+/// 它回答的是"这一层到底有什么"——地图上只能看到画出来的那部分，
+/// 出图前想核对要素数和字段值，还是得有一张表。
+pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
+    let Some(id) = state.selected_layer else {
+        ui.label(
+            RichText::new("先在左栏选一个图层")
+                .size(9.5)
+                .color(TEXT_FAINT),
+        );
+        return;
+    };
+    let Some(ds) = state.datasets.get(&id).cloned() else {
+        ui.label(
+            RichText::new("这个图层还没有加载数据")
+                .size(9.5)
+                .color(TEXT_FAINT),
+        );
+        return;
+    };
+
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("属性表").size(10.5).color(TEXT_WEAK));
+        ui.label(
+            RichText::new(format!("{} · {} 个要素", ds.name, ds.features.len()))
+                .size(9.0)
+                .color(TEXT_FAINT),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.small_button("关闭").clicked() {
+                state.show_table = false;
+            }
+        });
+    });
+
+    let row_h = 17.0;
+    let ncol = ds.fields.len() + 1;
+    // 小字号下 76px 大约能放四个汉字，再窄就认不出字段了
+    let total_w = (76.0 * ncol as f32).max(ui.available_width());
+    let cw = total_w / ncol as f32;
+    let head_ink = to_color32(atlas_core::Rgba::rgb(0x5A, 0x64, 0x70));
+    let body_ink = to_color32(atlas_core::Rgba::rgb(0x2E, 0x33, 0x39));
+    let faint_ink = to_color32(atlas_core::Rgba::rgb(0x8A, 0x93, 0x9C));
+
+    // 表头固定在外层：行区要滚，表头跟着滚就没法看列名了
+    let (head, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), row_h),
+        egui::Sense::hover(),
+    );
+    {
+        let p = ui.painter();
+        p.rect_filled(head, 0, to_color32(atlas_core::Rgba::rgb(0xEC, 0xEA, 0xE5)));
+        p.text(
+            egui::pos2(head.left() + 4.0, head.center().y),
+            egui::Align2::LEFT_CENTER,
+            "序号",
+            egui::FontId::proportional(9.5),
+            head_ink,
+        );
+        for (i, f) in ds.fields.iter().enumerate() {
+            p.text(
+                egui::pos2(head.left() + cw * (i + 1) as f32 + 4.0, head.center().y),
+                egui::Align2::LEFT_CENTER,
+                &f.name,
+                egui::FontId::proportional(9.5),
+                head_ink,
+            );
+        }
+    }
+
+    let selected = state.selection_of(id);
+    let mut click: Option<(usize, bool)> = None;
+    let n = ds.features.len();
+    egui::ScrollArea::both()
+        .id_salt(("attr_rows", id))
+        .auto_shrink([false, false])
+        .show_rows(ui, row_h, n, |ui, range| {
+            // `show_rows` 只给可见的那几十行，不必再判断可见性 ——
+            // 之前套了一层 `is_rect_visible`，在嵌套滚动里它算不准，
+            // 结果是整行被跳过、表格一片空白。
+            for i in range {
+                let (rect, resp) =
+                    ui.allocate_exact_size(egui::vec2(total_w, row_h), egui::Sense::click());
+                let p = ui.painter();
+                if selected.contains(&i) {
+                    p.rect_filled(rect, 0, to_color32(atlas_core::Rgba::rgb(0xCB, 0xDD, 0xEE)));
+                } else if i % 2 == 1 {
+                    p.rect_filled(rect, 0, to_color32(atlas_core::Rgba::rgb(0xF7, 0xF6, 0xF3)));
+                }
+                p.text(
+                    egui::pos2(rect.left() + 4.0, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    (i + 1).to_string(),
+                    egui::FontId::proportional(9.5),
+                    faint_ink,
+                );
+                let f = &ds.features[i];
+                for k in 0..ds.fields.len() {
+                    let v = f.attrs.get(k).map(|a| a.as_str()).unwrap_or_default();
+                    p.text(
+                        egui::pos2(rect.left() + cw * (k + 1) as f32 + 4.0, rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        v,
+                        egui::FontId::proportional(9.5),
+                        body_ink,
+                    );
+                }
+                if resp.clicked() {
+                    let add = ui.input(|inp| inp.modifiers.shift);
+                    click = Some((i, add));
+                }
+            }
+        });
+    // 借用结束后再改 state：闭包里的 ui 还借着 state
+    if let Some((i, add)) = click {
+        state.select_feature(id, i, add);
+    }
 }
 
 fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {

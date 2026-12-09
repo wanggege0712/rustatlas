@@ -161,6 +161,11 @@ impl RustAtlas {
             }
         }
 
+        // 打开属性表（无头截图用）：RUSTATLAS_TABLE=1
+        if std::env::var("RUSTATLAS_TABLE").is_ok() {
+            state.show_table = true;
+        }
+
         // 页面边框（无头验证用）：RUSTATLAS_BORDER=zigzag|rule
         if let Ok(v) = std::env::var("RUSTATLAS_BORDER") {
             state.project.page.border = match v.to_ascii_lowercase().as_str() {
@@ -595,6 +600,13 @@ impl RustAtlas {
                 };
                 self.state.push_log(msg);
             }
+            "view.table" => {
+                self.state.show_table = !self.state.show_table;
+                // 打开时顺手展开当前图层，否则用户得先去左栏点一下
+                if self.state.show_table && self.state.selected_layer.is_none() {
+                    self.state.selected_layer = self.state.project.layers.last().map(|l| l.id);
+                }
+            }
             "select.clear" => self.state.clear_selection(),
             "doc.close" => {
                 if self.state.tabs.len() > 1 {
@@ -677,6 +689,13 @@ impl RustAtlas {
             .show(ui, |ui| {
                 crate::panes::doc_tabs(ui, &mut self.state);
             });
+        if self.state.show_table {
+            egui::Panel::bottom("attr_table")
+                .exact_size(190.0)
+                .show(ui, |ui| {
+                    crate::panes::attribute_table(ui, &mut self.state);
+                });
+        }
         match self.state.doc().kind {
             DocKind::Map => crate::canvas::show(ui, &mut self.state),
             DocKind::Layout => crate::layout::show(ui, &mut self.state),

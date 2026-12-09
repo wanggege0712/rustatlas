@@ -131,6 +131,8 @@ pub struct AppState {
     pub export_job: Option<ExportJob>,
     /// 面板里点了工具，等主循环统一派发（和 Ribbon 走同一条路）。
     pub pending_command: Option<&'static str>,
+    /// 底部属性表是否展开。
+    pub show_table: bool,
     /// 选中的要素：`图层 → 要素下标`。地图册的"仅选中要素出页"从这里取。
     pub selection:
         std::collections::BTreeMap<atlas_core::LayerId, std::collections::BTreeSet<usize>>,
@@ -180,6 +182,7 @@ impl AppState {
             page_cursor: 1,
             export_job: None,
             pending_command: None,
+            show_table: false,
             selection: std::collections::BTreeMap::new(),
             basemap_image: None,
             basemap_tex: None,
