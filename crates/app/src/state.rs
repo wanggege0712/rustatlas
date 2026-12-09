@@ -638,11 +638,20 @@ impl AppState {
 
     pub fn set_tiles_zoom(&mut self, z: u8) {
         if let Some(t) = &self.tiles {
+            let dir = t.dir.clone();
             self.tiles = Some(std::sync::Arc::new(atlas_render::tiles::TileSet::new(
-                t.dir.clone(),
+                dir.clone(),
                 z,
             )));
             self.tile_tex.clear();
+            // 目录里没有这一层，地图就是一片空白。不说一声，用户只会以为是
+            // 瓦片没加载 —— 和"表格筛空了只剩空表"是同一类问题。
+            if !atlas_render::tiles::TileSet::zoom_levels(&dir).contains(&z) {
+                self.push_log(format!(
+                    "{} 里没有 z={z} 这一层，地图会是空白",
+                    dir.display()
+                ));
+            }
         }
     }
 
