@@ -182,12 +182,38 @@ impl BBox {
 
 // ------------------------------------------------------------------ 符号
 
+/// 点符号的形状。
+///
+/// 管线图上的起止点、告知牌、风向标、摄像头本来就该长得不一样 ——
+/// 全是实心圆点的话，图例只能靠文字区分，看图的人得逐个回去对。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PointShape {
+    #[default]
+    Circle,
+    Square,
+    Triangle,
+    Diamond,
+}
+
+impl PointShape {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Circle => "圆点",
+            Self::Square => "方块",
+            Self::Triangle => "三角",
+            Self::Diamond => "菱形",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Symbol {
     pub fill: Rgba,
     pub stroke: Rgba,
     pub width: f32,
     pub radius: f32,
+    /// 只对点几何有意义；面、线忽略。
+    pub shape: PointShape,
     /// 虚线 `(实线段, 空白段)`，单位 pt（随 dpi 缩放）。`None` = 实线。
     /// 高后果区边界这类"范围线"普遍用粗虚线，实线会被当成管线本身。
     pub dash: Option<[f32; 2]>,
@@ -200,6 +226,7 @@ impl Symbol {
             stroke: fill.with_alpha(200),
             width: 0.6,
             radius: 0.0,
+            shape: PointShape::Circle,
             dash: None,
         }
     }
@@ -210,6 +237,7 @@ impl Symbol {
             stroke,
             width,
             radius: 0.0,
+            shape: PointShape::Circle,
             dash: None,
         }
     }
@@ -220,6 +248,7 @@ impl Symbol {
             stroke: Rgba::rgb(255, 255, 255),
             width: 1.0,
             radius,
+            shape: PointShape::Circle,
             dash: None,
         }
     }

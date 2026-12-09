@@ -89,6 +89,28 @@ impl RustAtlas {
             }
         }
 
+        // 点符号形状（无头验证用）：RUSTATLAS_POINT_SHAPE=square|triangle|diamond
+        if let Some(shape) = std::env::var("RUSTATLAS_POINT_SHAPE").ok().and_then(|v| {
+            match v.to_ascii_lowercase().as_str() {
+                "square" => Some(atlas_core::PointShape::Square),
+                "triangle" => Some(atlas_core::PointShape::Triangle),
+                "diamond" => Some(atlas_core::PointShape::Diamond),
+                _ => None,
+            }
+        }) {
+            for layer in &mut state.project.layers {
+                match &mut layer.symbology {
+                    atlas_core::Symbology::Single(s) => s.shape = shape,
+                    atlas_core::Symbology::Categorized { classes, .. } => {
+                        for c in classes.iter_mut() {
+                            c.symbol.shape = shape;
+                        }
+                    }
+                    atlas_core::Symbology::Graduated { .. } => {}
+                }
+            }
+        }
+
         // 配色预设（无头验证用）：RUSTATLAS_PALETTE=植被|大地|水系|石灰|青灰|分类
         if let Some(p) = std::env::var("RUSTATLAS_PALETTE")
             .ok()

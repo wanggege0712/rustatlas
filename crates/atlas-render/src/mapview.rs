@@ -186,6 +186,8 @@ pub struct Style {
     pub stroke: Rgba,
     pub width: f32,
     pub radius: f32,
+    /// 点符号形状；面和线忽略。
+    pub shape: atlas_core::PointShape,
     /// 虚线 `(实线, 空白)`，此处已经是像素（乘过 unit_scale）。
     pub dash: Option<[f32; 2]>,
 }
@@ -196,6 +198,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
         stroke: s.stroke,
         width: (s.width * unit_scale).max(0.35),
         radius: (s.radius * unit_scale).max(1.2),
+        shape: s.shape,
         dash: s.dash.map(|d| [d[0] * unit_scale, d[1] * unit_scale]),
     };
 
@@ -211,6 +214,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
                     stroke: Rgba::rgb(0x8A, 0x93, 0x9C),
                     width: 0.6,
                     radius: 3.0,
+                    shape: atlas_core::PointShape::Circle,
                 })),
             }
         }
@@ -226,6 +230,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
                 stroke: Rgba::rgb(0x92, 0x9C, 0xA6),
                 width: 0.5 * unit_scale,
                 dash: None,
+                shape: atlas_core::PointShape::Circle,
                 radius: if layer.kind == GeometryKind::Point {
                     (1.5 + (v.max(0.0) / 4.0e7).sqrt() as f32 * 3.2) * unit_scale
                 } else {
@@ -324,8 +329,15 @@ fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale
             }
         }
         ScreenGeom::Point(c2) => {
-            c.fill_circle(c2, st.radius, st.fill);
-            c.stroke_circle(c2, st.radius, st.stroke, (0.8 * unit_scale).max(0.4));
+            crate::shape::draw_point(
+                c,
+                st.shape,
+                c2,
+                st.radius * unit_scale,
+                st.fill,
+                st.stroke,
+                (0.8 * unit_scale).max(0.4),
+            );
         }
     }
 }

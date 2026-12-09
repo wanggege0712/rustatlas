@@ -598,10 +598,14 @@ fn draw_legend(
     for (ci, col) in columns.iter().enumerate() {
         let mut y = rect.y + pad + title_h;
         let col_x = rect.x + pad + ci as f32 * (col_w + gap);
+        let mut hit_bottom = false;
         for block in col {
             for (text, sw, color, h) in block {
                 let h = *h;
                 if y + h > rect.bottom() - pad * 0.5 {
+                    // 装不下就留个记号。直接 break 的话后面几个图层凭空消失，
+                    // 看图的人会以为这版数据里根本没有那些图层。
+                    hit_bottom = true;
                     break;
                 }
                 let mut x = col_x;
@@ -620,10 +624,14 @@ fn draw_legend(
                             );
                         }
                         atlas_core::GeometryKind::Point => {
-                            c.fill_circle(
+                            crate::shape::draw_point(
+                                c,
+                                sym.shape,
                                 [x + swatch[0] * 0.5, sy + swatch[1] * 0.5],
                                 (swatch[1] * 0.45).max(1.5),
                                 sym.fill,
+                                sym.stroke,
+                                (0.6 * k).max(0.3),
                             );
                         }
                         atlas_core::GeometryKind::Polygon => {
@@ -650,6 +658,13 @@ fn draw_legend(
                 c.text(&t, [x, y], ts, *color, Anchor::Start);
                 y += h;
             }
+            if hit_bottom {
+                break;
+            }
+        }
+        if hit_bottom {
+            // 省略号落在被截断的位置，提示"这里还有内容，框不够高"
+            c.text("…", [col_x, y], size, TEXT, Anchor::Start);
         }
     }
 }

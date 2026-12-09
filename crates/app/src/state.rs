@@ -354,6 +354,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                     stroke: Rgba::rgb(0xD1, 0x2B, 0x2B),
                     width: 2.0,
                     radius: 0.0,
+                    shape: atlas_core::PointShape::Circle,
                     dash: Some([10.0, 5.0]),
                 });
             }
@@ -387,6 +388,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                         stroke: Rgba::rgb(0x5A, 0x64, 0x70),
                         width: 1.0,
                         radius: 0.0,
+                        shape: atlas_core::PointShape::Circle,
                         dash: None,
                     },
                 })
@@ -409,6 +411,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
         stroke: Rgba::rgb(0x6B, 0x75, 0x80),
         width: 0.8,
         radius: 0.0,
+        shape: atlas_core::PointShape::Circle,
         dash: None,
     })
 }

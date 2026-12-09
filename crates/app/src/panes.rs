@@ -1087,6 +1087,24 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
                     .range(0.2..=12.0),
             );
         }
+        if is_point {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("形状").size(9.5).color(TEXT_FAINT));
+                egui::ComboBox::from_id_salt(("point_shape", id))
+                    .selected_text(sym.shape.label())
+                    .width(110.0)
+                    .show_ui(ui, |ui| {
+                        for sh in [
+                            atlas_core::PointShape::Circle,
+                            atlas_core::PointShape::Square,
+                            atlas_core::PointShape::Triangle,
+                            atlas_core::PointShape::Diamond,
+                        ] {
+                            ui.selectable_value(&mut sym.shape, sh, sh.label());
+                        }
+                    });
+            });
+        }
         if is_line || !is_point {
             let mut dashed = sym.dash.is_some();
             if ui
