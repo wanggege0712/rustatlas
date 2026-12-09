@@ -940,24 +940,26 @@ fn draw_overview(
     let map = |p: [f32; 2]| -> [f32; 2] { [ox + (p[0] - min_x) * s, oy + (max_y - p[1]) * s] };
 
     c.push_clip(inner);
-    let line = Rgba::rgb(0x8F, 0x99, 0xA6);
+    // 0.6 的细线在 300 dpi 下只有万分之一毫米级别，印出来几乎看不见；
+    // 定位指示器是缩小看的图，线要略粗于"正常地图线"
+    let line = Rgba::rgb(0x6E, 0x78, 0x85);
     for (kind, rings) in &shapes {
         match kind {
             atlas_core::GeometryKind::Point => {
                 if let Some(p) = rings.first().and_then(|r| r.first()) {
-                    c.fill_circle(map(*p), 1.1 * k, Rgba::rgb(0x7E, 0x8A, 0x99));
+                    c.fill_circle(map(*p), 1.2 * k, Rgba::rgb(0x51, 0x5C, 0x6B));
                 }
             }
             atlas_core::GeometryKind::Line => {
                 let pts: Vec<[f32; 2]> = rings[0].iter().map(|p| map(*p)).collect();
-                c.stroke_line(&pts, line, 0.8);
+                c.stroke_line(&pts, line, 1.0);
             }
             atlas_core::GeometryKind::Polygon => {
                 let rings: Vec<Vec<[f32; 2]>> = rings
                     .iter()
                     .map(|r| r.iter().map(|p| map(*p)).collect())
                     .collect();
-                c.stroke_poly(&rings, line, 0.6);
+                c.stroke_poly(&rings, line, 0.9);
             }
         }
     }
