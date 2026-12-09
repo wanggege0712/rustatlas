@@ -452,6 +452,31 @@ impl AppState {
     }
 
     /// 某图层的选中要素，按升序（页面会有固定顺序）。
+    /// 选中要素的属性，供右栏「要素属性」显示。
+    ///
+    /// 多选时只给第一个 —— 面板是拿来核对"我点中的这块地是什么"，
+    /// 列一堆属性反而看不出是哪一个。总数由调用方另外显示。
+    pub fn selected_feature_attrs(&self) -> Option<(&str, Vec<(String, String)>)> {
+        let (lid, idxs) = self.selection.iter().find(|(_, s)| !s.is_empty())?;
+        let idx = *idxs.iter().next()?;
+        let ds = self.datasets.get(lid)?;
+        let name = self
+            .project
+            .layers
+            .iter()
+            .find(|l| l.id == *lid)
+            .map(|l| l.name.as_str())
+            .unwrap_or("");
+        let f = ds.features.get(idx)?;
+        let attrs = ds
+            .fields
+            .iter()
+            .zip(f.attrs.iter())
+            .map(|(fd, v)| (fd.name.clone(), v.as_str()))
+            .collect();
+        Some((name, attrs))
+    }
+
     pub fn selection_of(&self, layer: atlas_core::LayerId) -> Vec<usize> {
         self.selection
             .get(&layer)

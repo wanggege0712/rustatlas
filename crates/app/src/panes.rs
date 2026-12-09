@@ -641,6 +641,7 @@ pub fn right(ui: &mut Ui, state: &mut AppState) {
     // 选中图层时先把符号摆出来：颜色/线宽/虚线是"调到像样"最常动的东西，
     // 藏在二级菜单里没人找得到。
     layer_style_panel(ui, state);
+    feature_attrs_panel(ui, state);
     ui.separator();
 
     ui.horizontal(|ui| {
@@ -916,6 +917,57 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
 ///
 /// 单符号改整体；分类/分级逐项改色 —— "改的是哪一类"这个问题，
 /// 用一张带色块的清单回答，比换成对话框更直接。
+/// 选中要素的属性。
+///
+/// 用途是核对"我点中的这块地是什么"——高后果区图上点一个面，能直接看到
+/// 名称、人口、类型这些字段，不用回头去开属性表。
+fn feature_attrs_panel(ui: &mut Ui, state: &AppState) {
+    let Some((layer, attrs)) = state.selected_feature_attrs() else {
+        return;
+    };
+    let total = state.selection_count();
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("要素属性").size(10.5).color(TEXT_WEAK));
+        ui.label(RichText::new(layer).size(9.0).color(TEXT_FAINT));
+    });
+    // 换行单独说：右栏只有两百来像素，三样东西挤一行会顶出边框
+    if total > 1 {
+        ui.label(
+            RichText::new(format!("共 {total} 个选中，显示第 1 个"))
+                .size(9.0)
+                .color(TEXT_FAINT),
+        );
+    }
+    // 包一层淡框：字段少的时候（只有一个字段的点图层很常见），
+    // 不画框就跟上面样式面板的分不清，看着像没渲染出表格。
+    egui::Frame::group(ui.style())
+        .inner_margin(6.0)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(("feature_attrs", layer))
+                .max_height(172.0)
+                .show(ui, |ui| {
+                    egui::Grid::new("feature_attrs_grid")
+                        .num_columns(2)
+                        .spacing([8.0, 2.0])
+                        .show(ui, |ui| {
+                            for (k, v) in &attrs {
+                                ui.label(RichText::new(k).size(9.0).color(TEXT_FAINT));
+                                // 空值画个占位：留白会让人以为是渲染漏了
+                                let shown = if v.trim().is_empty() {
+                                    "（空）"
+                                } else {
+                                    v.as_str()
+                                };
+                                ui.label(RichText::new(shown).size(9.5).color(TEXT));
+                                ui.end_row();
+                            }
+                        });
+                });
+        });
+}
+
 fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
     let Some(id) = state.selected_layer else {
         return;
