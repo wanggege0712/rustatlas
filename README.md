@@ -42,6 +42,7 @@ Rust + egui 的地图册制作与轻量 GIS 制图工具。
 - **数据**：Shapefile（`.shp/.dbf/.prj`），Z/M 值丢弃，字段顺序取自 dbf 头
 - **投影**：从 Esri WKT 解 Gauss-Kruger / Transverse Mercator / Web Mercator / 地理坐标系；
   横轴墨卡托用 Snyder 级数 + 三步牛顿修正，与 pyproj 对表，3° 带内毫米级
+- **面填充图案**：斜线 / 交叉线（间距可调），地图与图例共用同一套画法
 - **符号化**：单符号、唯一值分类、数值分级；新面图层按第一个整数/文本字段自动分类
 - **交互**：导入对话框、拖放文件、命令行 `rustatlas 面.shp`、
   图层右键"缩放至图层"、拖动平移、滚轮缩放、双击全图

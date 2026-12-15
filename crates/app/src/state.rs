@@ -565,6 +565,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                     radius: 0.0,
                     shape: atlas_core::PointShape::Circle,
                     icon: None,
+                    hatch: None,
                     dash: Some([10.0, 5.0]),
                 });
             }
@@ -600,6 +601,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
                         radius: 0.0,
                         shape: atlas_core::PointShape::Circle,
                         icon: None,
+                        hatch: None,
                         dash: None,
                     },
                 })
@@ -624,6 +626,7 @@ fn default_symbology(ds: &VectorLayer) -> Symbology {
         radius: 0.0,
         shape: atlas_core::PointShape::Circle,
         icon: None,
+        hatch: None,
         dash: None,
     })
 }

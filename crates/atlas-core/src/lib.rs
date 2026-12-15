@@ -244,6 +244,12 @@ pub struct Symbol {
     /// 不给默认值就整个读不进来。
     #[serde(default)]
     pub shape: PointShape,
+    /// 面填充改用线条图案（阴影线）。`None` = 实心填充。
+    ///
+    /// 高后果区、缓冲区这类"范围"在制图规范里普遍用斜线或交叉线填充：
+    /// 实心色块会把底图遮死，而范围本身又必须有存在感。
+    #[serde(default)]
+    pub hatch: Option<Hatch>,
     /// 点符号的图标文件。有值时优先于 `shape`，按图片缩放绘制。
     ///
     /// 内置形状能覆盖管线图上的常见点位，但"告知牌"这类专用符号只能靠图片。
@@ -264,6 +270,7 @@ impl Symbol {
             shape: PointShape::Circle,
             icon: None,
             dash: None,
+            hatch: None,
         }
     }
 
@@ -276,6 +283,7 @@ impl Symbol {
             shape: PointShape::Circle,
             icon: None,
             dash: None,
+            hatch: None,
         }
     }
 
@@ -288,6 +296,7 @@ impl Symbol {
             shape: PointShape::Circle,
             icon: None,
             dash: None,
+            hatch: None,
         }
     }
 
@@ -685,6 +694,27 @@ pub struct TextElement {
     pub bold: bool,
     pub color: Rgba,
     pub align: TextAlign,
+}
+
+/// 面填充的线条图案。
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Hatch {
+    /// 线角度（度）。0 = 水平，逆时针为正。
+    pub angle: f32,
+    /// 线间距（mm，按 A4 打印尺寸算，不随 dpi 变）。
+    pub spacing_mm: f32,
+    /// 再叠一组垂直方向的线，得到交叉网格。
+    pub cross: bool,
+}
+
+impl Default for Hatch {
+    fn default() -> Self {
+        Self {
+            angle: 45.0,
+            spacing_mm: 2.0,
+            cross: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

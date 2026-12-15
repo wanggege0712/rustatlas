@@ -111,6 +111,75 @@ pub fn draw(
     drawn
 }
 
+/// 面填充图案：按角度旋转后做扫描线，逐行取交点两两成段。
+///
+/// 环是外环内环混排的，正好符合奇偶规则：交点排序后第 1-2、3-4… 段在面内，
+/// 内环自然被挖空，不必单独判断包含关系。
+fn hatch_segments(
+    rings: &[Vec<[f32; 2]>],
+    angle_deg: f32,
+    spacing: f32,
+) -> Vec<([f32; 2], [f32; 2])> {
+    let mut out = Vec::new();
+    if rings.is_empty() || spacing < 1.0 {
+        return out;
+    }
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    // 旋转 -angle：让扫描线在旋转后的坐标系里是水平的
+    let rot = |p: [f32; 2]| [p[0] * cos + p[1] * sin, -p[0] * sin + p[1] * cos];
+    let unrot = |p: [f32; 2]| [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos];
+    let rot_rings: Vec<Vec<[f32; 2]>> = rings
+        .iter()
+        .map(|r| r.iter().map(|p| rot(*p)).collect())
+        .collect();
+
+    let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+    for r in &rot_rings {
+        for p in r {
+            min_y = min_y.min(p[1]);
+            max_y = max_y.max(p[1]);
+        }
+    }
+    if !min_y.is_finite() || max_y <= min_y {
+        return out;
+    }
+
+    let mut y = (min_y / spacing).ceil() * spacing;
+    while y <= max_y {
+        let mut xs: Vec<f32> = Vec::new();
+        for r in &rot_rings {
+            for i in 0..r.len() {
+                let a = r[i];
+                let b = r[(i + 1) % r.len()];
+                // 半开区间判据，顶点正好落在扫描线上时不会算两次
+                if (a[1] <= y) != (b[1] <= y) {
+                    let t = (y - a[1]) / (b[1] - a[1]);
+                    xs.push(a[0] + (b[0] - a[0]) * t);
+                }
+            }
+        }
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        for pair in xs.chunks_exact(2) {
+            out.push((unrot([pair[0], y]), unrot([pair[1], y])));
+        }
+        y += spacing;
+    }
+    out
+}
+
+pub(crate) fn hatch_fill(
+    c: &mut dyn Canvas,
+    rings: &[Vec<[f32; 2]>],
+    color: Rgba,
+    angle_deg: f32,
+    spacing: f32,
+    width: f32,
+) {
+    for (a, b) in hatch_segments(rings, angle_deg, spacing) {
+        c.stroke_line(&[a, b], color, width);
+    }
+}
+
 /// 把折线按虚线模式切成一段段实线段。
 ///
 /// tiny-skia 没有 dash 的路径效果，egui 的 `dashed_line` 又只在 painter 上，
@@ -272,6 +341,8 @@ pub struct Style {
     pub icon: Option<String>,
     /// 虚线 `(实线, 空白)`，此处已经是像素（乘过 unit_scale）。
     pub dash: Option<[f32; 2]>,
+    /// 面填充图案：`(角度, 间距像素, 是否交叉)`。
+    pub hatch: Option<(f32, f32, bool)>,
 }
 
 pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f32) -> Style {
@@ -283,6 +354,14 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
         shape: s.shape,
         icon: s.icon.clone(),
         dash: s.dash.map(|d| [d[0] * unit_scale, d[1] * unit_scale]),
+        hatch: s.hatch.map(|h| {
+            // 间距按 pt 存（1 pt ≈ 0.353 mm），乘 unit_scale 才是屏幕/打印像素
+            (
+                h.angle,
+                (h.spacing_mm * 2.8346 * unit_scale).max(3.0),
+                h.cross,
+            )
+        }),
     };
 
     match &layer.symbology {
@@ -300,6 +379,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
                         radius: 3.0,
                         shape: atlas_core::PointShape::Circle,
                         icon: None,
+                        hatch: None,
                     }),
                 ),
             }
@@ -316,6 +396,7 @@ pub fn resolve_style(layer: &Layer, ds: &VectorLayer, f: &Feature, unit_scale: f
                 stroke: Rgba::rgb(0x92, 0x9C, 0xA6),
                 width: 0.5 * unit_scale,
                 dash: None,
+                hatch: None,
                 shape: atlas_core::PointShape::Circle,
                 icon: None,
                 radius: if layer.kind == GeometryKind::Point {
@@ -387,7 +468,19 @@ fn dimmed(c: Rgba) -> Rgba {
 fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale: f32) {
     match to_screen_geom(view, geom) {
         ScreenGeom::Polygons(screen) => {
-            c.fill_poly(&screen, st.fill);
+            match st.hatch {
+                // 有图案时只画线：实心底色会把底图整块盖住，那就失去"范围"的意义了
+                Some((angle, spacing, cross)) => {
+                    // 用描边色而不是填充色：填充色多半很淡（米白、浅灰），画成细线
+                    // 几乎看不见；描边色本来就是这类要素的线色，高后果区的红正合适。
+                    let w = (st.width * 0.6).max(0.4 * unit_scale);
+                    hatch_fill(c, &screen, st.stroke, angle, spacing, w);
+                    if cross {
+                        hatch_fill(c, &screen, st.stroke, angle + 90.0, spacing, w);
+                    }
+                }
+                None => c.fill_poly(&screen, st.fill),
+            }
             if st.width > 0.0 {
                 match st.dash {
                     Some(d) => {
@@ -618,7 +711,7 @@ pub fn format_distance(m: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::polygon_center;
+    use super::{hatch_segments, polygon_center};
 
     /// 轴对齐矩形的质心 = 投影后两个对角点的平均。
     ///
@@ -648,6 +741,36 @@ mod tests {
         let [ex, ey] = rect_center(0.0, 0.0, 10.0, 10.0);
         assert!((cx - ex).abs() < 1e-6, "{cx} vs {ex}");
         assert!((cy - ey).abs() < 1e-6, "{cy} vs {ey}");
+    }
+
+    #[test]
+    fn hatch_fills_square_with_expected_line_count() {
+        let square = vec![vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]]];
+        // 水平线、间距 10：y = 0,10,…,90 共 10 条。
+        // y=100 正好落在外环顶边上，两条边同时"在线上"，半开判据不算交点 ——
+        // 这是有意的，否则每条正好压边的扫描线都会重复计数。
+        let segs = hatch_segments(&square, 0.0, 10.0);
+        assert_eq!(segs.len(), 10);
+        // 每条都横跨整个正方形
+        for (a, b) in &segs {
+            assert!((a[0] - 0.0).abs() < 1e-3, "起点 x 应在 0：{a:?}");
+            assert!((b[0] - 100.0).abs() < 1e-3, "终点 x 应在 100：{b:?}");
+        }
+    }
+
+    #[test]
+    fn hatch_skips_holes() {
+        let outer = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+        // 内环 40..60：y=50 那条线会被切成两段
+        let hole = vec![[40.0, 40.0], [60.0, 40.0], [60.0, 60.0], [40.0, 60.0]];
+        // 间距 25 → y = 0/25/50/75/100；只有 y=50 穿过内环，被切成两段
+        let segs = hatch_segments(&[outer, hole], 0.0, 25.0);
+        assert_eq!(segs.len(), 5, "四条整段 + y=50 的两段");
+        let mid: Vec<_> = segs
+            .iter()
+            .filter(|(a, _)| (a[1] - 50.0).abs() < 1e-3)
+            .collect();
+        assert_eq!(mid.len(), 2, "y=50 应是两段");
     }
 
     #[test]

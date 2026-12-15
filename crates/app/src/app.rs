@@ -188,6 +188,33 @@ impl RustAtlas {
             }
         }
 
+        // 面填充图案（无头验证用）：RUSTATLAS_HATCH=斜线|cross:间距mm
+        if let Ok(v) = std::env::var("RUSTATLAS_HATCH") {
+            let mut h = atlas_core::Hatch::default();
+            let mut parts = v.split(':');
+            if let Some(kind) = parts.next() {
+                h.cross = kind.trim() == "cross" || kind.trim() == "交叉";
+            }
+            if let Some(sp) = parts.next().and_then(|x| x.trim().parse::<f32>().ok()) {
+                h.spacing_mm = sp.clamp(0.4, 10.0);
+            }
+            for layer in &mut state.project.layers {
+                if layer.kind != atlas_core::GeometryKind::Polygon {
+                    continue;
+                }
+                // 新导入的面图层默认按字段自动分类，只处理 Single 会一行都改不到
+                match &mut layer.symbology {
+                    atlas_core::Symbology::Single(s) => s.hatch = Some(h),
+                    atlas_core::Symbology::Categorized { classes, .. } => {
+                        for c in classes {
+                            c.symbol.hatch = Some(h);
+                        }
+                    }
+                    atlas_core::Symbology::Graduated { .. } => {}
+                }
+            }
+        }
+
         // 经纬网（无头验证用）：RUSTATLAS_GRID=1
         if std::env::var("RUSTATLAS_GRID").is_ok() {
             for el in &mut state.project.elements {

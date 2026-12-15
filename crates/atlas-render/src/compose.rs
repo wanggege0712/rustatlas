@@ -717,8 +717,36 @@ fn draw_legend(
                             );
                         }
                         atlas_core::GeometryKind::Polygon => {
-                            if sym.fill.a > 0 {
-                                c.fill_rect(box_, sym.fill);
+                            match sym.hatch {
+                                // 图例必须和图上一致：图上斜线、图例实心的话，
+                                // 看的人会以为这是两种不同的东西
+                                Some(h) => {
+                                    let ring = vec![vec![
+                                        [box_.x, box_.y],
+                                        [box_.right(), box_.y],
+                                        [box_.right(), box_.bottom()],
+                                        [box_.x, box_.bottom()],
+                                    ]];
+                                    let sp = (h.spacing_mm * k * sc).max(2.0);
+                                    let w = (0.5 * k * sc).max(0.4);
+                                    let color = if sym.stroke.a > 0 { sym.stroke } else { BORDER };
+                                    crate::mapview::hatch_fill(c, &ring, color, h.angle, sp, w);
+                                    if h.cross {
+                                        crate::mapview::hatch_fill(
+                                            c,
+                                            &ring,
+                                            color,
+                                            h.angle + 90.0,
+                                            sp,
+                                            w,
+                                        );
+                                    }
+                                }
+                                None => {
+                                    if sym.fill.a > 0 {
+                                        c.fill_rect(box_, sym.fill);
+                                    }
+                                }
                             }
                             c.stroke_rect(
                                 box_,

@@ -1502,6 +1502,93 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
     });
 
     label_field_picker(ui, state, id, pos, state.project.layers[pos].kind);
+    hatch_picker(ui, state, pos);
+}
+
+/// 面填充图案选择：实心 / 斜线 / 交叉线。
+///
+/// 高后果区、缓冲区这类"范围"在制图规范里普遍用线条图案：实心色块会把底图
+/// 整块盖死，而没有填充又看不出范围。
+///
+/// 分类着色的图层也能用 —— 图案写到每个类的符号上，颜色仍各用各的。
+fn hatch_picker(ui: &mut Ui, state: &mut AppState, pos: usize) {
+    let layer = &mut state.project.layers[pos];
+    if layer.kind != atlas_core::GeometryKind::Polygon {
+        return;
+    }
+    let layer_id = layer.id;
+    // 以第一个符号的图案作为"当前值"：分类图层里各类图案本就该一致
+    let cur = match &layer.symbology {
+        atlas_core::Symbology::Single(s) => s.hatch,
+        atlas_core::Symbology::Categorized { classes, .. } => {
+            classes.first().and_then(|c| c.symbol.hatch)
+        }
+        // 分级着色只存颜色，没有符号可挂图案
+        atlas_core::Symbology::Graduated { .. } => return,
+    };
+
+    let label = match cur {
+        None => "实心",
+        Some(h) if h.cross => "交叉线",
+        Some(_) => "斜线",
+    };
+    let mut set: Option<Option<atlas_core::Hatch>> = None;
+    let mut spacing = cur.map(|h| h.spacing_mm);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("填充").size(9.5).color(TEXT_FAINT));
+        // id 带上图层：切换图层时下拉不能跟着上一个图层展开
+        egui::ComboBox::from_id_salt(("hatch_kind", layer_id))
+            .selected_text(label)
+            .width(72.0)
+            .show_ui(ui, |ui| {
+                for (text, val) in [
+                    ("实心", None),
+                    ("斜线", Some(atlas_core::Hatch::default())),
+                    (
+                        "交叉线",
+                        Some(atlas_core::Hatch {
+                            cross: true,
+                            ..Default::default()
+                        }),
+                    ),
+                ] {
+                    if ui.selectable_label(label == text, text).clicked() {
+                        set = Some(val);
+                    }
+                }
+            });
+        if let Some(sp) = &mut spacing {
+            ui.label(RichText::new("间距").size(9.5).color(TEXT_FAINT));
+            if ui
+                .add(
+                    egui::DragValue::new(sp)
+                        .speed(0.1)
+                        .range(0.4..=10.0)
+                        .suffix(" mm"),
+                )
+                .changed()
+                && let Some(h) = cur
+            {
+                set = Some(Some(atlas_core::Hatch {
+                    spacing_mm: *sp,
+                    ..h
+                }));
+            }
+        }
+    });
+
+    if let Some(val) = set {
+        let layer = &mut state.project.layers[pos];
+        match &mut layer.symbology {
+            atlas_core::Symbology::Single(s) => s.hatch = val,
+            atlas_core::Symbology::Categorized { classes, .. } => {
+                for c in classes {
+                    c.symbol.hatch = val;
+                }
+            }
+            atlas_core::Symbology::Graduated { .. } => {}
+        }
+    }
 }
 
 /// 配色预设：整体换掉当前的分类/分级配色。
