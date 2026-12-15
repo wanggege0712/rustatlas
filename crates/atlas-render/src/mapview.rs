@@ -9,7 +9,7 @@ use std::sync::Arc;
 use atlas_core::vector::{Feature, Geom, VectorLayer};
 use atlas_core::{GeometryKind, Layer, LayerId, Rgba, Symbol, Symbology};
 
-use crate::canvas::{Canvas, Rings};
+use crate::canvas::{Anchor, Canvas, RectPx, Rings};
 use crate::{ScreenRect, View, project};
 
 #[derive(Clone, Copy, Debug)]
@@ -60,7 +60,7 @@ pub fn draw(
     let mut drawn = Drawn::default();
 
     if let Some(g) = opts.graticule {
-        draw_graticule(c, view, g);
+        graticule(c, view, g);
     }
 
     for layer in layers {
@@ -155,30 +155,110 @@ fn dash_segments(pts: &[[f32; 2]], dash: [f32; 2], closed: bool) -> Vec<([f32; 2
     out
 }
 
-fn draw_graticule(c: &mut dyn Canvas, view: &View, color: Rgba) {
-    let mut lon = -180;
-    while lon <= 180 {
-        let [x, _] = project(f64::from(lon), 0.0);
-        let sx = view.to_screen(x, 0.0)[0];
-        c.stroke_line(
-            &[[sx, view.screen.y], [sx, view.screen.y + view.screen.h]],
-            color,
-            0.6,
-        );
-        lon += 30;
+/// 经纬网 + 度分注记。屏幕地图视图与出图共用这一份。
+///
+/// 为什么是经纬网不是方里网：整条管线跑在 Web Mercator 上，经线纬线在这里都是
+/// 直线，画出来跟投影严格一致；公里网在 Mercator 里是弯的，逐条反算既慢又会跟
+/// 矢量层错位。
+///
+/// 边界取 `view.screen` —— 调用方（地图框或地图视图）自己决定画在哪块区域上。
+pub fn graticule(c: &mut dyn Canvas, view: &View, line: Rgba) {
+    let k = c.px_per_mm();
+    let r = RectPx::new(view.screen.x, view.screen.y, view.screen.w, view.screen.h);
+    // Mercator 的 y 向下：min_y 是北边、max_y 是南边，别把两极弄反
+    let (lon_w, lat_n) = {
+        let [lo, la] = crate::unproject(view.extent.min_x, view.extent.min_y);
+        (lo, la)
+    };
+    let (lon_e, lat_s) = {
+        let [lo, la] = crate::unproject(view.extent.max_x, view.extent.max_y);
+        (lo, la)
+    };
+    if !lon_e.is_finite() || !lat_n.is_finite() || lon_e <= lon_w || lat_n <= lat_s {
+        return;
     }
-    let mut lat = -60;
-    while lat <= 80 {
-        let [_, y] = project(0.0, f64::from(lat));
-        let sy = view.to_screen(0.0, y)[1];
-        c.stroke_line(
-            &[[view.screen.x, sy], [view.screen.x + view.screen.w, sy]],
-            color,
-            0.6,
-        );
-        lat += 30;
+
+    // 步长从一张"好看的刻度表"里挑：度数整、分整，比按 1/6 自适应出个
+    // 0.0731° 强得多
+    const STEPS: [f64; 11] = [
+        1.0 / 3600.0, // 1″
+        10.0 / 3600.0,
+        30.0 / 3600.0,
+        1.0 / 60.0, // 1′
+        5.0 / 60.0,
+        10.0 / 60.0,
+        0.5,
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+    ];
+    let pick = |span: f64| -> f64 {
+        for s in STEPS {
+            if span / s <= 6.5 {
+                return s;
+            }
+        }
+        *STEPS.last().expect("steps")
+    };
+    let (sx, sy) = (pick(lon_e - lon_w), pick(lat_n - lat_s));
+
+    let ink = Rgba::rgb(0x46, 0x50, 0x5D);
+    let size = crate::canvas::pt_to_px(6.0, k).max(6.0);
+    let mut x = (lon_w / sx).ceil() * sx;
+    while x <= lon_e {
+        let [px, _] = view.to_screen(project(x, 0.0)[0], view.extent.min_y);
+        c.stroke_line(&[[px, r.y], [px, r.bottom()]], line, 0.35 * k);
+        // 左下角的经度注记会和纬度注记挤在一起，让开一个字的宽度
+        if px > r.x + 5.0 * k {
+            let label = deg_label(x, sx, 'E', 'W');
+            c.text(
+                &label,
+                [px, r.bottom() - 1.0 * k],
+                size,
+                ink,
+                Anchor::Middle,
+            );
+        }
+        x += sx;
+    }
+    // 从南往北扫：起点取南边界向上取整到最近的刻度
+    let mut y = (lat_s / sy).ceil() * sy;
+    while y <= lat_n {
+        let [_, py] = view.to_screen(view.extent.min_x, project(0.0, y)[1]);
+        c.stroke_line(&[[r.x, py], [r.right(), py]], line, 0.35 * k);
+        if py < r.bottom() - 3.0 * k {
+            let label = deg_label(y, sy, 'N', 'S');
+            c.text(
+                &label,
+                [r.x + 1.2 * k, py - 1.0 * k],
+                size,
+                ink,
+                Anchor::Start,
+            );
+        }
+        y += sy;
     }
 }
+
+/// 按步长决定注记精度：整度写 `102°E`，到分写 `102°06′E`，到秒再补秒。
+pub fn deg_label(v: f64, step: f64, pos: char, neg: char) -> String {
+    let hemi = if v >= 0.0 { pos } else { neg };
+    let a = v.abs();
+    let d = a.floor();
+    if step >= 1.0 - 1e-9 {
+        return format!("{:.0}°{hemi}", d);
+    }
+    let m = (a - d) * 60.0;
+    if step >= 1.0 / 60.0 - 1e-9 {
+        return format!("{:.0}°{:02.0}′{hemi}", d, m);
+    }
+    let mm = m.floor();
+    let ss = (m - mm) * 60.0;
+    format!("{:.0}°{:02.0}′{:02.0}″{hemi}", d, mm, ss)
+}
+
+/// 旧的固定 30° 版本已被上面那份取代：30° 步长在小比例尺图上等于没画网格。
 
 #[derive(Clone)]
 pub struct Style {
