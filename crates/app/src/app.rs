@@ -178,7 +178,11 @@ impl RustAtlas {
         {
             let field = field.trim().to_string();
             for layer in &mut state.project.layers {
-                if state.datasets.get(&layer.id).is_some_and(|d| d.field_index(&field).is_some()) {
+                if state
+                    .datasets
+                    .get(&layer.id)
+                    .is_some_and(|d| d.field_index(&field).is_some())
+                {
                     layer.label_spans = vec![atlas_core::TextSpan::Expr(field.clone())];
                 }
             }
