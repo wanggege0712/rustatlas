@@ -768,6 +768,12 @@ pub struct Element {
     pub locked: bool,
     pub z: i32,
     pub kind: ElementKind,
+    /// 定位指示器显示哪些图层；`None` = 全部可见图层。
+    ///
+    /// 工程图层一多，索引图会挤成一团线——管线图册里通常只留管线、高后果区和
+    /// 敏感点三层，其余（如规划线、行政区界）在索引图上没有意义。
+    #[serde(default)]
+    pub overview_layers: Option<Vec<LayerId>>,
 }
 
 // ------------------------------------------------------------------ 工程

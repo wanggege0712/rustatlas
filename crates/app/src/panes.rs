@@ -874,6 +874,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
                 color: INK,
                 align,
             }),
+            overview_layers: None,
         }
     }
 
@@ -891,6 +892,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
                 grid: false,
                 focus: None,
             }),
+            overview_layers: None,
         },
         text_element(
             2,
@@ -913,6 +915,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
                 columns: 1,
                 symbol_scale: 1.0,
             }),
+            overview_layers: None,
         },
         Element {
             id: 4,
@@ -922,6 +925,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
             locked: false,
             z: 3,
             kind: ElementKind::ScaleBar,
+            overview_layers: None,
         },
         Element {
             id: 5,
@@ -931,6 +935,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
             locked: false,
             z: 4,
             kind: ElementKind::NorthArrow,
+            overview_layers: None,
         },
         // 右下角与地图框右边缘齐平，和图例同一行高起，下方给页脚留出余地
         Element {
@@ -941,6 +946,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
             locked: false,
             z: 5,
             kind: ElementKind::Overview,
+            overview_layers: None,
         },
         text_element(
             6,
@@ -1957,6 +1963,14 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
         ui.label(RichText::new(name).size(9.5).color(TEXT_FAINT));
     });
 
+    // 先取图层名单：下面 `el` 借了 elements，回头再读 layers 会冲突
+    let layers: Vec<(atlas_core::LayerId, String)> = state
+        .project
+        .layers
+        .iter()
+        .map(|l| (l.id, l.name.clone()))
+        .collect();
+
     let el = &mut state.project.elements[pos];
     egui::Grid::new("elem_props")
         .num_columns(2)
@@ -2004,6 +2018,35 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
             ui.checkbox(&mut mf.grid, RichText::new("经纬网").size(10.0))
                 .on_hover_text("内图廓经纬网 + 度分注记（Mercator 下经纬线都是直线）");
         });
+    }
+
+    if matches!(el.kind, ElementKind::Overview) {
+        ui.label(RichText::new("显示图层").size(9.5).color(TEXT_FAINT));
+        // 全选时保持 `None`（= 跟着工程走）；一旦取消某个就落地成具体名单
+        let mut sel = el.overview_layers.clone();
+        for layer in &layers {
+            let mut on = sel.as_ref().is_none_or(|s| s.contains(&layer.0));
+            if ui
+                .checkbox(&mut on, RichText::new(&layer.1).size(9.5))
+                .changed()
+            {
+                let mut cur = sel
+                    .clone()
+                    .unwrap_or_else(|| layers.iter().map(|(id, _)| *id).collect());
+                if on {
+                    if !cur.contains(&layer.0) {
+                        cur.push(layer.0);
+                    }
+                } else {
+                    cur.retain(|x| *x != layer.0);
+                }
+                sel = Some(cur);
+            }
+        }
+        if sel.is_some() && ui.small_button("全部显示").clicked() {
+            sel = None;
+        }
+        el.overview_layers = sel;
     }
 
     if let ElementKind::Legend(l) = &mut el.kind {

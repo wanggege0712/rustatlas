@@ -188,6 +188,23 @@ impl RustAtlas {
             }
         }
 
+        // 定位指示器只看某些图层（无头验证用）：RUSTATLAS_OVERVIEW_ONLY=线
+        if let Ok(name) = std::env::var("RUSTATLAS_OVERVIEW_ONLY") {
+            let want: Vec<&str> = name.split(',').map(|s| s.trim()).collect();
+            let ids: Vec<atlas_core::LayerId> = state
+                .project
+                .layers
+                .iter()
+                .filter(|l| want.contains(&l.name.as_str()))
+                .map(|l| l.id)
+                .collect();
+            for el in &mut state.project.elements {
+                if matches!(el.kind, atlas_core::ElementKind::Overview) {
+                    el.overview_layers = Some(ids.clone());
+                }
+            }
+        }
+
         // 面填充图案（无头验证用）：RUSTATLAS_HATCH=斜线|cross:间距mm
         if let Ok(v) = std::env::var("RUSTATLAS_HATCH") {
             let mut h = atlas_core::Hatch::default();

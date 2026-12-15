@@ -96,7 +96,7 @@ pub fn compose(input: &ComposeInput, c: &mut dyn Canvas) -> ComposeStats {
                 draw_scale_bar(c, input, r, info);
             }
             ElementKind::NorthArrow => draw_north_arrow(c, r),
-            ElementKind::Overview => draw_overview(c, input, r, main_extent, page_focus),
+            ElementKind::Overview => draw_overview(c, input, r, main_extent, page_focus, el),
         }
         stats.elements += 1;
     }
@@ -887,6 +887,7 @@ fn draw_overview(
     r: RectPx,
     main_extent: Option<atlas_core::BBox>,
     focus: Option<atlas_core::LayerId>,
+    el: &atlas_core::Element,
 ) {
     let k = c.px_per_mm();
     c.fill_rect(r, Rgba::rgb(0xFC, 0xFB, 0xF8));
@@ -895,8 +896,15 @@ fn draw_overview(
     // 索引图要回答的是"这一页在整条线上的哪一段"，所以画**所有可见矢量图层**：
     // 只画地图框里那一个图层，管线本身反而看不见了 —— 而管线才是定位的参照物。
     // 地图框的 focus 排最后画，保证它压在最上面。
+    let allowed = el.overview_layers.as_deref();
     let mut layers: Vec<&std::sync::Arc<atlas_core::vector::VectorLayer>> = Vec::new();
-    for l in input.project.layers.iter().filter(|l| l.visible) {
+    for l in input
+        .project
+        .layers
+        .iter()
+        .filter(|l| l.visible)
+        .filter(|l| allowed.is_none_or(|a| a.contains(&l.id)))
+    {
         if let Some(ds) = input.datasets.get(&l.id)
             && !layers.iter().any(|x| std::ptr::eq(x.as_ref(), ds.as_ref()))
         {
@@ -982,6 +990,16 @@ fn draw_overview(
             verts += rings.iter().map(|r| r.len()).sum::<usize>();
             shapes.push((ds.kind, rings));
         }
+    }
+    // 把当前页视野也并进包围盒：只画某个子集图层时，页框可能比这些要素还大，
+    // 不并进来的话红框会被裁到只剩两条边 —— 那正是"这一页在哪"的关键信息。
+    if let Some(e) = main_extent
+        && e.is_valid()
+    {
+        min_x = min_x.min(e.min_x as f32);
+        min_y = min_y.min(e.min_y as f32);
+        max_x = max_x.max(e.max_x as f32);
+        max_y = max_y.max(e.max_y as f32);
     }
     if !min_x.is_finite() || max_x <= min_x || max_y <= min_y {
         return;
