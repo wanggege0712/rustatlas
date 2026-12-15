@@ -1389,7 +1389,7 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
     if !is_single {
         palette_picker(ui, state, pos);
         // 分类着色的点图层同样要能挂标注 —— 这恰恰是最常见的组合。
-        label_field_picker(ui, state, id, pos, is_point);
+        label_field_picker(ui, state, id, pos, state.project.layers[pos].kind);
         return;
     }
 
@@ -1501,7 +1501,7 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
         }
     });
 
-    label_field_picker(ui, state, id, pos, is_point);
+    label_field_picker(ui, state, id, pos, state.project.layers[pos].kind);
 }
 
 /// 配色预设：整体换掉当前的分类/分级配色。
@@ -1551,9 +1551,10 @@ fn label_field_picker(
     state: &mut AppState,
     id: atlas_core::LayerId,
     pos: usize,
-    is_point: bool,
+    kind: atlas_core::GeometryKind,
 ) {
-    if !is_point {
+    // 线标注要沿线旋转，还没做；点和面都能挂
+    if kind == atlas_core::GeometryKind::Line {
         return;
     }
     let fields: Vec<String> = state

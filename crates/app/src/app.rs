@@ -172,6 +172,18 @@ impl RustAtlas {
             }
         }
 
+        // 给所有含该字段的图层挂标注（无头验证用）：RUSTATLAS_LABEL=顺序
+        if let Ok(field) = std::env::var("RUSTATLAS_LABEL")
+            && !field.trim().is_empty()
+        {
+            let field = field.trim().to_string();
+            for layer in &mut state.project.layers {
+                if state.datasets.get(&layer.id).is_some_and(|d| d.field_index(&field).is_some()) {
+                    layer.label_spans = vec![atlas_core::TextSpan::Expr(field.clone())];
+                }
+            }
+        }
+
         // 经纬网（无头验证用）：RUSTATLAS_GRID=1
         if std::env::var("RUSTATLAS_GRID").is_ok() {
             for el in &mut state.project.elements {

@@ -82,8 +82,8 @@ pub fn draw(
             draw_geom(c, view, &f.geom, st, opts.unit_scale);
             drawn.features += 1;
         }
-        if opts.labels && layer.kind == GeometryKind::Point {
-            label_points(c, view, layer, ds, opts);
+        if opts.labels && layer.kind != GeometryKind::Line {
+            label_features(c, view, layer, ds, opts);
         }
     }
 
@@ -431,7 +431,7 @@ fn draw_geom(c: &mut dyn Canvas, view: &View, geom: &Geom, st: Style, unit_scale
 }
 
 /// 点标注：文字由 `layer.label_spans` 拼出（可含字段），带白描边压在影像上也看得清。
-fn label_points(
+fn label_features(
     c: &mut dyn Canvas,
     view: &View,
     layer: &Layer,
@@ -445,21 +445,34 @@ fn label_points(
     let halo = (size * 0.16).max(1.0);
     let mut placed: Vec<[f32; 4]> = Vec::new();
     for f in ds.features.iter().take(60) {
-        let Geom::Point(p) = &f.geom else { continue };
         let text = label_text(&layer.label_spans, ds, f);
         if text.trim().is_empty() {
             continue;
         }
-        let [x, y] = project(p[0], p[1]);
-        let [sx, sy] = view.to_screen(x, y);
         let (w, h) = c.measure(&text, size);
-        // 标签放点的右侧偏上，避免压住符号本身。
-        let box_ = [
-            sx + 5.0 * opts.unit_scale,
-            sy - h - 2.0 * opts.unit_scale,
-            w,
-            h,
-        ];
+        // 点和面各自找位置：点挂在符号右侧，面写在质心上居中。
+        let box_ = match (&f.geom, layer.kind) {
+            (Geom::Point(p), _) => {
+                let [x, y] = project(p[0], p[1]);
+                let [sx, sy] = view.to_screen(x, y);
+                // 标签放点的右侧偏上，避免压住符号本身。
+                [
+                    sx + 5.0 * opts.unit_scale,
+                    sy - h - 2.0 * opts.unit_scale,
+                    w,
+                    h,
+                ]
+            }
+            (Geom::Polygon(rings), _) => {
+                let Some([mx, my]) = polygon_center(rings) else {
+                    continue;
+                };
+                let [sx, sy] = view.to_screen(mx, my);
+                [sx - w * 0.5, sy - h * 0.5, w, h]
+            }
+            // 线标注要沿线旋转，等有旋转能力了再做
+            _ => continue,
+        };
         if placed.iter().any(|o| overlaps(o, &box_)) {
             continue;
         }
@@ -483,6 +496,49 @@ fn label_points(
             crate::canvas::Anchor::Start,
         );
     }
+}
+
+/// 面标注的落点：面积最大那一环的质心（投影到 Mercator 之后再算，
+/// 屏幕上是线性的，算出来的点就落在视觉中心）。
+///
+/// 凹多边形的质心可能落到图形外，但高后果区这类沿管线的带状面实际上都是
+/// 凸或近似凸的；真落到外面时标注会偏，比完全不标还是好认。
+fn polygon_center(rings: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
+    let area = |ring: &[[f64; 2]]| -> f64 {
+        let mut a = 0.0;
+        for i in 0..ring.len() {
+            let [x0, y0] = ring[i];
+            let [x1, y1] = ring[(i + 1) % ring.len()];
+            a += x0 * y1 - x1 * y0;
+        }
+        a * 0.5
+    };
+    let ring = rings
+        .iter()
+        .max_by(|a, b| {
+            area(a)
+                .abs()
+                .partial_cmp(&area(b).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })?
+        .clone();
+    if ring.len() < 3 {
+        return None;
+    }
+    let pts: Vec<[f64; 2]> = ring.iter().map(|p| project(p[0], p[1])).collect();
+    let a = area(&pts);
+    if a.abs() < 1e-15 {
+        return None;
+    }
+    let (mut cx, mut cy) = (0.0, 0.0);
+    for i in 0..pts.len() {
+        let [x0, y0] = pts[i];
+        let [x1, y1] = pts[(i + 1) % pts.len()];
+        let cross = x0 * y1 - x1 * y0;
+        cx += (x0 + x1) * cross;
+        cy += (y0 + y1) * cross;
+    }
+    Some([cx / (6.0 * a), cy / (6.0 * a)])
 }
 
 /// 按 span 拼标注文字：`Literal` 原样、`Expr` 取要素字段。
@@ -557,5 +613,46 @@ pub fn format_distance(m: f64) -> String {
         }
     } else {
         format!("{m:.0} m")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::polygon_center;
+
+    /// 轴对齐矩形的质心 = 投影后两个对角点的平均。
+    ///
+    /// 注意**不是** `project(中心纬度)`：Mercator 的 y 对纬度是非线性的，
+    /// 矩形投影后仍居中，但"中心纬度"投影出来的点并不在中间。
+    fn rect_center(lon0: f64, lat0: f64, lon1: f64, lat1: f64) -> [f64; 2] {
+        let [x0, y0] = crate::project(lon0, lat0);
+        let [x1, y1] = crate::project(lon1, lat1);
+        [(x0 + x1) * 0.5, (y0 + y1) * 0.5]
+    }
+
+    #[test]
+    fn polygon_center_of_square_is_its_middle() {
+        let ring = vec![[102.0, 23.0], [102.1, 23.0], [102.1, 23.1], [102.0, 23.1]];
+        let [cx, cy] = polygon_center(&[ring]).expect("质心");
+        let [ex, ey] = rect_center(102.0, 23.0, 102.1, 23.1);
+        assert!((cx - ex).abs() < 1e-6, "{cx} vs {ex}");
+        assert!((cy - ey).abs() < 1e-6, "{cy} vs {ey}");
+    }
+
+    #[test]
+    fn polygon_center_takes_the_largest_ring() {
+        // 外环大、内环小：标注该落在外环的质心上，不能被内环带跑
+        let outer = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let hole = vec![[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]];
+        let [cx, cy] = polygon_center(&[hole, outer]).expect("质心");
+        let [ex, ey] = rect_center(0.0, 0.0, 10.0, 10.0);
+        assert!((cx - ex).abs() < 1e-6, "{cx} vs {ex}");
+        assert!((cy - ey).abs() < 1e-6, "{cy} vs {ey}");
+    }
+
+    #[test]
+    fn degenerate_ring_has_no_center() {
+        // 两个点连不成面
+        assert!(polygon_center(&[vec![[0.0, 0.0], [1.0, 1.0]]]).is_none());
     }
 }
