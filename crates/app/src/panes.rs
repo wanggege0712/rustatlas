@@ -1090,6 +1090,19 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let sel_n = state.selection.get(&id).map_or(0, |s| s.len());
+            let mut only_sel = state.csv_only_selection;
+            // 没选中就别给勾选框，省得用户以为勾了会导出空表
+            if sel_n > 0 {
+                ui.checkbox(
+                    &mut only_sel,
+                    RichText::new(format!("只导选中 {sel_n}")).size(9.0),
+                )
+                .on_hover_text("只导出地图/表里选中的那些行");
+                state.csv_only_selection = only_sel;
+            } else if state.csv_only_selection {
+                state.csv_only_selection = false;
+            }
             if ui
                 .small_button("导出 CSV")
                 .on_hover_text("导出当前看到的内容（含筛选与排序）")
@@ -1104,7 +1117,16 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
                     Some((lid, col, desc)) if lid == id => Some((col, desc)),
                     _ => None,
                 };
-                match export_table_csv(&ds, cur_sort, filter_expr.as_ref(), &path) {
+                let keep: Option<Vec<usize>> = if state.csv_only_selection {
+                    state
+                        .selection
+                        .get(&id)
+                        .map(|s| s.iter().copied().collect::<Vec<_>>())
+                } else {
+                    None
+                };
+                match export_table_csv(&ds, cur_sort, filter_expr.as_ref(), keep.as_deref(), &path)
+                {
                     Ok(n) => state.push_log(format!("已导出 {n} 行到 {}", path.display())),
                     Err(e) => state.push_log(e),
                 }
@@ -1285,9 +1307,14 @@ pub fn export_table_csv(
     ds: &atlas_core::vector::VectorLayer,
     sort: Option<(usize, bool)>,
     filter: Option<&atlas_core::expr::Expr>,
+    // 只要这些行（按原始下标）；None = 全部可见行
+    keep: Option<&[usize]>,
     path: &std::path::Path,
 ) -> Result<usize, String> {
-    let order = table_order(ds, sort, filter);
+    let mut order = table_order(ds, sort, filter);
+    if let Some(k) = keep {
+        order.retain(|i| k.contains(i));
+    }
     // BOM：Excel 打开 UTF-8 无 BOM 的 CSV 会把中文当 GBK 读成乱码
     let mut out = String::from("\u{feff}序号");
     for f in &ds.fields {
@@ -1644,12 +1671,9 @@ fn label_field_picker(
     state: &mut AppState,
     id: atlas_core::LayerId,
     pos: usize,
-    kind: atlas_core::GeometryKind,
+    _kind: atlas_core::GeometryKind,
 ) {
-    // 线标注要沿线旋转，还没做；点和面都能挂
-    if kind == atlas_core::GeometryKind::Line {
-        return;
-    }
+    // 三种几何都能挂：点挂右侧、面写质心、线放中点上方（画布还没有文字旋转）
     let fields: Vec<String> = state
         .datasets
         .get(&id)

@@ -82,7 +82,8 @@ pub fn draw(
             draw_geom(c, view, &f.geom, st, opts.unit_scale);
             drawn.features += 1;
         }
-        if opts.labels && layer.kind != GeometryKind::Line {
+        // 三种几何都能挂标注了，不再按几何类型筛
+        if opts.labels {
             label_features(c, view, layer, ds, opts);
         }
     }
@@ -563,8 +564,16 @@ fn label_features(
                 let [sx, sy] = view.to_screen(mx, my);
                 [sx - w * 0.5, sy - h * 0.5, w, h]
             }
-            // 线标注要沿线旋转，等有旋转能力了再做
-            _ => continue,
+            (Geom::Line(pts), _) => {
+                let Some([mx, my]) = line_midpoint(pts) else {
+                    continue;
+                };
+                let [x, y] = project(mx, my);
+                let [sx, sy] = view.to_screen(x, y);
+                // 水平放置：Canvas 还没有文字旋转能力。桩号、区段名这类短标注
+                // 水平放在线中点上方已经够用，不会像斜排那样压住线路走向。
+                [sx - w * 0.5, sy - h - 2.4 * opts.unit_scale, w, h]
+            }
         };
         if placed.iter().any(|o| overlaps(o, &box_)) {
             continue;
@@ -589,6 +598,41 @@ fn label_features(
             crate::canvas::Anchor::Start,
         );
     }
+}
+
+/// 折线上按长度算的中点（经纬度）。空线或零长度返回 `None`。
+///
+/// 按**长度**而不是顶点序号：多段线的顶点疏密不均，取中间那个顶点会偏到
+/// 拐点上去。
+fn line_midpoint(pts: &[[f64; 2]]) -> Option<[f64; 2]> {
+    if pts.len() < 2 {
+        return None;
+    }
+    let mut total = 0.0;
+    for w in pts.windows(2) {
+        total += ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
+    }
+    if total <= f64::EPSILON {
+        return None;
+    }
+    let half = total * 0.5;
+    let mut acc = 0.0;
+    for w in pts.windows(2) {
+        let seg = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
+        if acc + seg >= half {
+            let t = if seg > f64::EPSILON {
+                (half - acc) / seg
+            } else {
+                0.0
+            };
+            return Some([
+                w[0][0] + (w[1][0] - w[0][0]) * t,
+                w[0][1] + (w[1][1] - w[0][1]) * t,
+            ]);
+        }
+        acc += seg;
+    }
+    pts.last().copied()
 }
 
 /// 面标注的落点：面积最大那一环的质心（投影到 Mercator 之后再算，
@@ -711,7 +755,7 @@ pub fn format_distance(m: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{hatch_segments, polygon_center};
+    use super::{hatch_segments, line_midpoint, polygon_center};
 
     /// 轴对齐矩形的质心 = 投影后两个对角点的平均。
     ///
@@ -771,6 +815,29 @@ mod tests {
             .filter(|(a, _)| (a[1] - 50.0).abs() < 1e-3)
             .collect();
         assert_eq!(mid.len(), 2, "y=50 应是两段");
+    }
+
+    #[test]
+    fn line_midpoint_is_measured_by_length() {
+        // 三段等长：中点在正中央 (5,0)
+        let pts = [[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]];
+        let [x, y] = line_midpoint(&pts).expect("中点");
+        assert!((x - 5.0).abs() < 1e-9 && y.abs() < 1e-9, "{x},{y}");
+    }
+
+    #[test]
+    fn line_midpoint_does_not_land_on_vertex_count() {
+        // 顶点疏密不均：按顶点序号取"中间那个"是 (1,0)；按长度应是 (5,0)
+        // —— 总长 10，一半落在第二段（1→10）的 4/9 处。
+        let pts = [[0.0, 0.0], [1.0, 0.0], [10.0, 0.0]];
+        let [x, _] = line_midpoint(&pts).expect("中点");
+        assert!((x - 5.0).abs() < 1e-9, "应为 5，实际 {x}");
+    }
+
+    #[test]
+    fn degenerate_line_has_no_midpoint() {
+        assert!(line_midpoint(&[[0.0, 0.0]]).is_none());
+        assert!(line_midpoint(&[[1.0, 1.0], [1.0, 1.0]]).is_none());
     }
 
     #[test]
