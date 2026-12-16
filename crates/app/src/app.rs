@@ -25,7 +25,10 @@ impl RustAtlas {
         } else {
             state.push_log("未找到中文字体，界面文字可能显示为空白方块");
         }
-        state.push_log("RustAtlas 0.2.0 启动（M1：矢量数据）");
+        state.push_log(format!(
+            "RustAtlas {} 启动 · 空白工程（打开或拖入 shp/geojson 开始）",
+            env!("CARGO_PKG_VERSION")
+        ));
 
         // 命令行带文件时直接加载：`rustatlas samples/面.shp`
         // 可传多个 shp：`rustatlas 线.shp 面.shp 点.shp`

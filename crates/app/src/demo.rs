@@ -20,6 +20,23 @@ const CITY_COLORS: [Rgba; 3] = [
     Rgba::rgb(0xC4, 0x5F, 0x33),
 ];
 
+/// 空白起始工程：没有任何图层，也没有编进来的世界数据。
+///
+/// 早先默认起的是 `demo_project()`（Countries/Lakes/Rivers/Cities 四层世界数据），
+/// 用户一开软件就得先删掉别人塞进来的东西 —— 自己的工程从来不该从示例开始。
+pub fn empty_project() -> Project {
+    Project {
+        version: 1,
+        meta: ProjectMeta {
+            title: "新建图册".to_owned(),
+            author: String::new(),
+            organization: String::new(),
+            date: "2026".to_owned(),
+        },
+        ..Project::default()
+    }
+}
+
 pub fn demo_project() -> Project {
     let countries = Layer {
         id: 1,

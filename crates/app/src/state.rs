@@ -158,25 +158,28 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
-        let mut project = crate::demo::demo_project();
-        let mut datasets: HashMap<LayerId, Arc<VectorLayer>> = HashMap::new();
-        datasets.insert(1, Arc::new(atlas_io::builtin_layers::countries()));
-        datasets.insert(2, Arc::new(atlas_io::builtin_layers::lakes()));
-        datasets.insert(3, Arc::new(atlas_io::builtin_layers::rivers()));
-        datasets.insert(4, Arc::new(atlas_io::builtin_layers::places()));
+        // 默认空白：不加载任何图层/文件。示例世界数据只在 `RUSTATLAS_DEMO=1`
+        // 时进来（截图与回归用），正常启动是干净的新建工程。
+        let (mut project, datasets) = if std::env::var("RUSTATLAS_DEMO").is_ok() {
+            let project = crate::demo::demo_project();
+            let mut datasets: HashMap<LayerId, Arc<VectorLayer>> = HashMap::new();
+            datasets.insert(1, Arc::new(atlas_io::builtin_layers::countries()));
+            datasets.insert(2, Arc::new(atlas_io::builtin_layers::lakes()));
+            datasets.insert(3, Arc::new(atlas_io::builtin_layers::rivers()));
+            datasets.insert(4, Arc::new(atlas_io::builtin_layers::places()));
+            (project, datasets)
+        } else {
+            (crate::demo::empty_project(), HashMap::new())
+        };
         // 要素数只有一个来源：数据集。demo 里的 0 只是占位，这里回填。
         for layer in &mut project.layers {
             if let Some(ds) = datasets.get(&layer.id) {
                 layer.feature_count = ds.features.len();
             }
         }
-        let selected = project
-            .layers
-            .iter()
-            .find(|l| l.name == "Countries")
-            .map(|l| l.id);
+        let selected = project.layers.first().map(|l| l.id);
         Self {
-            tabs: vec![DocTab::map("World")],
+            tabs: vec![DocTab::map("地图")],
             active_tab: 0,
             active_ribbon: 1,
             left_tab: 0,
