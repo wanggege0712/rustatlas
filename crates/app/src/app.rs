@@ -232,6 +232,13 @@ impl RustAtlas {
             }
         }
 
+        // 图册标题（无头验证用）：RUSTATLAS_TITLE=示例图册
+        if let Ok(t) = std::env::var("RUSTATLAS_TITLE")
+            && !t.trim().is_empty()
+        {
+            state.project.meta.title = t;
+        }
+
         // 经纬网（无头验证用）：RUSTATLAS_GRID=1
         if std::env::var("RUSTATLAS_GRID").is_ok() {
             for el in &mut state.project.elements {
