@@ -13,7 +13,11 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 640.0])
             .with_min_inner_size([900.0, 600.0])
-            .with_title("RustAtlas — World Atlas"),
+            // 版本号写进标题：排查"改了怎么还是老样子"时，一眼能确认跑的是哪一版
+            .with_title(format!(
+                "RustAtlas {} — World Atlas",
+                env!("CARGO_PKG_VERSION")
+            )),
         ..Default::default()
     };
     eframe::run_native(
