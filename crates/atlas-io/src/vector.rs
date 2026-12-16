@@ -8,8 +8,6 @@ use std::path::Path;
 use atlas_core::vector::{AttrValue, Feature, FieldDef, FieldType, Geom, VectorLayer};
 use atlas_core::{BBox, GeometryKind};
 use atlas_render::crs::Crs;
-use dbase::FieldValue;
-use shapefile::dbase;
 
 #[derive(Debug)]
 pub enum IoError {
@@ -44,8 +42,12 @@ impl From<std::io::Error> for IoError {
 ///   由界面提示用户「投影未知」。
 /// - Z/M 值一律丢弃：地图册出图是二维的。
 pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
-    let mut reader =
-        shapefile::Reader::from_path(path).map_err(|e| IoError::Shape(e.to_string()))?;
+    // 只读几何：带 dbf 的 `Reader::from_path` 会在迭代时解析 dbf，遇到
+    // CP936(GBK) 直接抛 `UnsupportedCodePage` —— 连图层都加载不了。
+    // 属性表由 `crate::dbf` 自己读（编码我们说了算）。
+    let shp_file = std::fs::File::open(path).map_err(|e| IoError::Shape(e.to_string()))?;
+    let mut reader = shapefile::ShapeReader::new(std::io::BufReader::new(shp_file))
+        .map_err(|e| IoError::Shape(e.to_string()))?;
 
     let prj_path = path.with_extension("prj");
     let crs_wkt = std::fs::read_to_string(&prj_path).ok();
@@ -62,27 +64,34 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
     };
 
     // 字段名与顺序只能从 dbf 头里拿：shapefile 0.9 的 Reader 不暴露字段表，
-    // 而 Record 是 HashMap，迭代顺序不可靠。
+    // 而 Record 是 HashMap，迭代顺序不可靠。表自己读 —— 编码要我们来定，
+    // dbase 按代码页标记解码，中文 shp（GBK）会整列乱码。
     let dbf_path = path.with_extension("dbf");
-    let dbf = dbase::Reader::from_path(&dbf_path).map_err(|e| IoError::Shape(e.to_string()))?;
-    let field_names: Vec<String> = dbf.fields().iter().map(|f| f.name().to_string()).collect();
+    let table = crate::dbf::read(&dbf_path).map_err(IoError::Shape)?;
+    let field_names: Vec<String> = table.field_names.clone();
 
     let mut fields: Vec<FieldDef> = Vec::new();
     let mut features = Vec::new();
     let mut bbox = BBox::EMPTY;
     let mut kind: Option<GeometryKind> = None;
 
-    for item in reader.iter_shapes_and_records() {
-        let (shape, record) = item.map_err(|e| IoError::Shape(e.to_string()))?;
+    // 几何与记录按序号对齐：几何按 .shp 顺序出，属性来自我们自己读的表
+    for (idx, item) in reader.iter_shapes().enumerate() {
+        let shape = item.map_err(|e| IoError::Shape(e.to_string()))?;
 
         let Some(geom) = convert_shape(&shape, &crs) else {
             continue;
         };
         kind.get_or_insert(geom.kind());
 
+        // 删除标记的记录不出要素（与几何序号保持同步）
         let mut attrs = Vec::with_capacity(field_names.len());
-        for name in &field_names {
-            attrs.push(record.get(name).map(attr_value).unwrap_or(AttrValue::Null));
+        match table.records.get(idx) {
+            Some(r) if !r.deleted => attrs.extend(r.values.iter().cloned()),
+            _ => attrs.resize(field_names.len(), AttrValue::Null),
+        }
+        if attrs.len() < field_names.len() {
+            attrs.resize(field_names.len(), AttrValue::Null);
         }
         if fields.is_empty() {
             fields = field_names
@@ -127,10 +136,16 @@ fn convert_shape(shape: &shapefile::Shape, crs: &Crs) -> Option<Geom> {
     match shape {
         shapefile::Shape::Point(p) => Some(Geom::Point(ll(p.x, p.y))),
         shapefile::Shape::PointZ(p) => Some(Geom::Point(ll(p.x, p.y))),
+        // M（measure）变体：只有额外一列量测值，几何与普通版本一致。
+        // 漏掉它们时，ArcGIS 常见的 type 23（PolylineM）会整层"没有可用要素"。
+        shapefile::Shape::PointM(p) => Some(Geom::Point(ll(p.x, p.y))),
         shapefile::Shape::Polyline(pl) => Some(Geom::Line(
             pl.parts().iter().flatten().map(|p| ll(p.x, p.y)).collect(),
         )),
         shapefile::Shape::PolylineZ(pl) => Some(Geom::Line(
+            pl.parts().iter().flatten().map(|p| ll(p.x, p.y)).collect(),
+        )),
+        shapefile::Shape::PolylineM(pl) => Some(Geom::Line(
             pl.parts().iter().flatten().map(|p| ll(p.x, p.y)).collect(),
         )),
         shapefile::Shape::Polygon(pg) => {
@@ -149,23 +164,17 @@ fn convert_shape(shape: &shapefile::Shape, crs: &Crs) -> Option<Geom> {
                 .collect();
             Some(Geom::Polygon(rings))
         }
+        shapefile::Shape::PolygonM(pg) => {
+            let rings: Vec<Vec<[f64; 2]>> = pg
+                .rings()
+                .iter()
+                .map(|r| r.points().iter().map(|p| ll(p.x, p.y)).collect())
+                .collect();
+            Some(Geom::Polygon(rings))
+        }
         shapefile::Shape::NullShape => None,
         // Multipoint / Multipatch 在 M2 不处理，静默跳过而不是整份失败。
         _ => None,
-    }
-}
-
-fn attr_value(v: &FieldValue) -> AttrValue {
-    match v {
-        FieldValue::Character(Some(s)) | FieldValue::Memo(s) => AttrValue::Str(s.clone()),
-        FieldValue::Numeric(Some(f)) | FieldValue::Double(f) | FieldValue::Currency(f) => {
-            AttrValue::Num(*f)
-        }
-        FieldValue::Float(Some(f)) => AttrValue::Num(f64::from(*f)),
-        FieldValue::Integer(i) => AttrValue::Int(i64::from(*i)),
-        FieldValue::Logical(Some(b)) => AttrValue::Str(if *b { "是" } else { "否" }.to_string()),
-        FieldValue::Date(Some(d)) => AttrValue::Str(format!("{d:?}")),
-        _ => AttrValue::Null,
     }
 }
 

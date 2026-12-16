@@ -6,6 +6,7 @@
 use std::sync::OnceLock;
 
 pub mod builtin_layers;
+pub mod dbf;
 pub mod icon;
 pub mod raster;
 pub mod vector;

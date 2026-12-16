@@ -232,7 +232,12 @@ impl AppState {
     }
 
     pub fn push_log(&mut self, msg: impl Into<String>) {
-        self.log.push_front(msg.into());
+        let msg = msg.into();
+        // 日志面板在界面上，装看不到就得靠这个：RUSTATLAS_LOG=1 直接打到 stderr
+        if std::env::var_os("RUSTATLAS_LOG").is_some() {
+            eprintln!("[rustatlas] {msg}");
+        }
+        self.log.push_front(msg);
         while self.log.len() > 200 {
             self.log.pop_back();
         }
