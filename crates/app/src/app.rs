@@ -424,10 +424,21 @@ impl RustAtlas {
                         let filter = atlas_core::expr::parse(&state.table_filter)
                             .ok()
                             .filter(|_| !state.table_filter.trim().is_empty());
+                        // RUSTATLAS_TABLE_CSV_SELECTED=1 只导选中集
+                        let keep: Option<Vec<usize>> =
+                            if std::env::var("RUSTATLAS_TABLE_CSV_SELECTED").is_ok() {
+                                state
+                                    .selection
+                                    .get(&id)
+                                    .map(|s| s.iter().copied().collect())
+                            } else {
+                                None
+                            };
                         match crate::panes::export_table_csv(
                             &ds,
                             sort,
                             filter.as_ref(),
+                            keep.as_deref(),
                             Path::new(&out),
                         ) {
                             Ok(n) => eprintln!("导出 CSV {out} · {n} 行"),
