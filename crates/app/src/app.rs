@@ -232,6 +232,19 @@ impl RustAtlas {
             }
         }
 
+        // 页序（无头验证用）：RUSTATLAS_SERIES_SORT=顺序:desc
+        if let Ok(v) = std::env::var("RUSTATLAS_SERIES_SORT") {
+            let mut parts = v.split(':');
+            if let Some(field) = parts.next() {
+                let asc = parts.next().map(|d| d.trim() != "desc").unwrap_or(true);
+                state.project.series.sort = vec![atlas_core::SortKey {
+                    field: field.trim().to_string(),
+                    ascending: asc,
+                }];
+                state.rebuild_pages();
+            }
+        }
+
         // 图册标题（无头验证用）：RUSTATLAS_TITLE=示例图册
         if let Ok(t) = std::env::var("RUSTATLAS_TITLE")
             && !t.trim().is_empty()

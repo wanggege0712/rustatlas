@@ -1790,6 +1790,66 @@ fn series_panel(ui: &mut Ui, state: &mut AppState) {
             });
     });
 
+    // 页序：`MapSeries.sort` 早就支持多键排序，界面一直没接，用户只能按要素原始
+    // 顺序出页。这里先给一个键 —— 图册的页序基本就是"按桩号/里程排一遍"。
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("排序").size(10.0).color(TEXT_FAINT));
+        let cur = state.project.series.sort.first().cloned();
+        let label = match &cur {
+            None => "不排序".to_string(),
+            Some(k) => format!("{} {}", k.field, if k.ascending { "↑" } else { "↓" }),
+        };
+        egui::ComboBox::from_id_salt("series_sort")
+            .selected_text(RichText::new(label).size(10.0))
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(cur.is_none(), "不排序").clicked() {
+                    state.project.series.sort.clear();
+                    rebuild = true;
+                }
+                for f in &fields {
+                    let on = cur.as_ref().is_some_and(|k| k.field == f.name);
+                    if ui.selectable_label(on, &f.name).clicked() && !on {
+                        // 换字段时沿用当前的升降序，省得每次都要再点一下
+                        let asc = cur.as_ref().map(|k| k.ascending).unwrap_or(true);
+                        state.project.series.sort = vec![atlas_core::SortKey {
+                            field: f.name.clone(),
+                            ascending: asc,
+                        }];
+                        rebuild = true;
+                    }
+                }
+            });
+        if let Some(k) = cur {
+            let mut asc = k.ascending;
+            if ui
+                .selectable_label(asc, RichText::new("↑").size(10.0))
+                .on_hover_text("升序")
+                .clicked()
+                && !asc
+            {
+                asc = true;
+                state.project.series.sort = vec![atlas_core::SortKey {
+                    field: k.field.clone(),
+                    ascending: asc,
+                }];
+                rebuild = true;
+            }
+            if ui
+                .selectable_label(!asc, RichText::new("↓").size(10.0))
+                .on_hover_text("降序")
+                .clicked()
+                && asc
+            {
+                state.project.series.sort = vec![atlas_core::SortKey {
+                    field: k.field.clone(),
+                    ascending: false,
+                }];
+                rebuild = true;
+            }
+        }
+    });
+
     // 页面查询：决定哪些要素出页。
     ui.horizontal(|ui| {
         ui.label(RichText::new("查询").size(10.0).color(TEXT_FAINT));
