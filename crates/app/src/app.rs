@@ -886,8 +886,18 @@ impl RustAtlas {
                 crate::panes::doc_tabs(ui, &mut self.state);
             });
         if self.state.show_table {
+            // 高度可拖：默认 190，最矮 90（只露表头 + 两行），最高不超过窗口七成
+            let max_h = (ui.available_height() * 0.7).max(140.0);
             egui::Panel::bottom("attr_table")
-                .exact_size(190.0)
+                .default_size(190.0)
+                .min_size(90.0)
+                .max_size(max_h)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(PANEL)
+                        .stroke(Stroke::new(1.0, BORDER)),
+                )
                 .show(ui, |ui| {
                     crate::panes::attribute_table(ui, &mut self.state);
                 });
@@ -951,11 +961,16 @@ impl eframe::App for RustAtlas {
 
         egui::Panel::left("layers")
             .default_size(250.0)
+            .min_size(180.0)
+            .max_size((ui.available_width() * 0.45).max(260.0))
             .resizable(true)
+            // 描边别省：resizable 的把手就长在这条边上，没线等于没提示，
+            // 用户只会以为"面板宽度不能调"
             .frame(
                 egui::Frame::NONE
                     .fill(PANEL)
-                    .inner_margin(Margin::symmetric(8, 6)),
+                    .inner_margin(Margin::symmetric(8, 6))
+                    .stroke(Stroke::new(1.0, BORDER)),
             )
             .show(ui, |ui| {
                 crate::panes::left(ui, &mut self.state);
@@ -963,11 +978,14 @@ impl eframe::App for RustAtlas {
 
         egui::Panel::right("tools")
             .default_size(304.0)
+            .min_size(240.0)
+            .max_size((ui.available_width() * 0.5).max(320.0))
             .resizable(true)
             .frame(
                 egui::Frame::NONE
                     .fill(PANEL)
-                    .inner_margin(Margin::symmetric(8, 6)),
+                    .inner_margin(Margin::symmetric(8, 6))
+                    .stroke(Stroke::new(1.0, BORDER)),
             )
             .show(ui, |ui| {
                 crate::panes::right(ui, &mut self.state);
