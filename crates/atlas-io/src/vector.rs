@@ -84,12 +84,13 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
         };
         kind.get_or_insert(geom.kind());
 
-        // 删除标记的记录不出要素（与几何序号保持同步）
-        let mut attrs = Vec::with_capacity(field_names.len());
-        match table.records.get(idx) {
-            Some(r) if !r.deleted => attrs.extend(r.values.iter().cloned()),
-            _ => attrs.resize(field_names.len(), AttrValue::Null),
-        }
+        // 属性按序号取。删除标记（0x2A）的记录照旧带出：shapefile 0.9 不按
+        // 删除标记过滤几何，这里要是把它们置空，同一份数据在改前改后会"属性变没了"。
+        let mut attrs: Vec<AttrValue> = table
+            .records
+            .get(idx)
+            .map(|r| r.values.clone())
+            .unwrap_or_default();
         if attrs.len() < field_names.len() {
             attrs.resize(field_names.len(), AttrValue::Null);
         }
