@@ -118,11 +118,42 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         draw_grid(&painter, &geom);
     }
 
+    // 滚轮缩放：地图视图里滚轮是缩放，版式里也应该是 —— 此前滚轮在这个视图
+    // 完全没响应，用户只能去点左上角那几个按钮。用本帧原始事件，别用平滑余量
+    // （否则一次滚轮会被逐帧连乘，尺寸一下冲过头）。
+    let wheel: f32 = ui.input(|i| {
+        i.raw
+            .events
+            .iter()
+            .map(|e| match e {
+                egui::Event::MouseWheel { unit, delta, .. } => match unit {
+                    egui::MouseWheelUnit::Line => delta.y * 50.0,
+                    egui::MouseWheelUnit::Page => delta.y * 400.0,
+                    egui::MouseWheelUnit::Point => delta.y,
+                },
+                _ => 0.0,
+            })
+            .sum()
+    });
+    let over = ui
+        .input(|i| i.pointer.hover_pos())
+        .is_some_and(|p| rect.contains(p));
+    if wheel.abs() > 0.5 && over {
+        state.layout.zoom = zoom_after_wheel(state.layout.zoom, wheel);
+    }
+
     element_interaction(ui, state, &geom);
     draw_selection(&painter, state, &geom);
-    toolbar(ui, state, rect);
+    toolbar(ui, state, rect, &geom);
     page_nav(ui, state, rect);
     footer_hint(&painter, state, rect, &geom);
+}
+
+/// 滚轮量 → 新缩放。单次滚轮的倍率封顶，别让一只"高分辨率鼠标"一步把页面
+/// 滚到只剩一角。
+pub fn zoom_after_wheel(zoom: f32, wheel: f32) -> f32 {
+    let step = (f64::from(wheel) * 0.0035).exp().clamp(1.0 / 2.0, 2.0) as f32;
+    (zoom * step).clamp(0.2, 6.0)
 }
 
 fn page_geom(state: &AppState, rect: Rect) -> PageGeom {
@@ -236,7 +267,7 @@ fn draw_selection(painter: &egui::Painter, state: &AppState, geom: &PageGeom) {
     }
 }
 
-fn toolbar(ui: &mut Ui, state: &mut AppState, rect: Rect) {
+fn toolbar(ui: &mut Ui, state: &mut AppState, rect: Rect, geom: &PageGeom) {
     let bar = Rect::from_min_size(rect.min + Vec2::new(12.0, 10.0), Vec2::new(232.0, 26.0));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -247,8 +278,11 @@ fn toolbar(ui: &mut Ui, state: &mut AppState, rect: Rect) {
     if icon_btn(&mut child, icons::ZOOM_OUT, "缩小") {
         state.layout.zoom = (state.layout.zoom / 1.2).max(0.2);
     }
+    // 显示**真实屏幕比例**（适应页面 × 用户缩放）。此前只显示 `layout.zoom`，
+    // 页面明明按 58% 画着，标签却说 100% —— 看到的尺寸和数字对不上。
+    let shown = geom.px_per_mm / PX_PER_MM_100;
     child.label(
-        egui::RichText::new(format!("{:.0}%", state.layout.zoom * 100.0))
+        egui::RichText::new(format!("{:.0}%", shown * 100.0))
             .size(10.0)
             .color(TEXT_WEAK),
     );
@@ -372,5 +406,29 @@ pub fn kind_label(k: &ElementKind) -> &'static str {
         ElementKind::ScaleBar => "比例尺",
         ElementKind::NorthArrow => "指北针",
         ElementKind::Overview => "定位指示器",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::zoom_after_wheel;
+
+    #[test]
+    fn wheel_up_zooms_in_and_down_zooms_out() {
+        assert!(zoom_after_wheel(1.0, 100.0) > 1.0);
+        assert!(zoom_after_wheel(1.0, -100.0) < 1.0);
+    }
+
+    #[test]
+    fn one_big_wheel_event_cannot_jump_more_than_2x() {
+        // 高分辨率鼠标一次能报上千，不封顶的话 exp(1000·0.0035) ≈ 33 倍
+        assert!((zoom_after_wheel(1.0, 5000.0) - 2.0).abs() < 1e-6);
+        assert!((zoom_after_wheel(1.0, -5000.0) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zoom_stays_within_bounds() {
+        assert_eq!(zoom_after_wheel(5.9, 5000.0), 6.0);
+        assert_eq!(zoom_after_wheel(0.21, -5000.0), 0.2);
     }
 }

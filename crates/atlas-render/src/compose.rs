@@ -13,7 +13,7 @@ use atlas_core::{
 };
 
 use crate::canvas::{Anchor, Canvas, RectPx, pt_to_px};
-use crate::mapview::{self, MapOptions};
+use crate::mapview::{self, Drawn, MapOptions};
 
 /// 出图时经纬网线的颜色：比屏幕那版深一点，纸上才看得清
 const GRID_LINE: Rgba = Rgba::new(0x9F, 0xAA, 0xB8, 200);
@@ -172,8 +172,33 @@ fn draw_map_frame(
     if let Some(ts) = input.tiles {
         draw_tiles(c, ts, &view);
     }
+    // 锁定了图层时，先把**其余可见图层**淡着铺一层当环境，再正常画锁定层。
+    // 只画锁定层的话，高后果区页面上就只剩一个色块 —— 管线、敏感点全没了，
+    // 而"这片区在管线哪一侧、附近有什么"正是图册要回答的事。
+    // 顺序有讲究：先画锁定的那一层，再把其余可见图层**淡着压在上面**。
+    // 反过来（环境层在下）时，管线会被相邻面的填充整个盖住 —— 图册页面上就
+    // 只剩一片色块，看不出这条管线在区的哪一侧。
+    let mut drawn = Drawn::default();
     let layers = focus_layers(input, mf.focus);
-    let drawn = mapview::draw(c, &view, &layers, input.datasets, &opts, &[]);
+    let front = mapview::draw(c, &view, &layers, input.datasets, &opts, &[]);
+    drawn.features += front.features;
+    if let Some(focus) = mf.focus.filter(|_| mf.context_layers) {
+        let others: Vec<atlas_core::Layer> = input
+            .project
+            .layers
+            .iter()
+            .filter(|l| l.visible && l.id != focus)
+            .cloned()
+            .collect();
+        if !others.is_empty() {
+            let bg = MapOptions {
+                dim_all: true,
+                ..opts
+            };
+            let r = mapview::draw(c, &view, &others, input.datasets, &bg, &[]);
+            drawn.features += r.features;
+        }
+    }
     // 网格压在矢量之上：画在下面会被面填充整个盖住，只剩空白处的几根线。
     // 注记也在这一层，所以不会被色块吃掉。
     if mf.grid {

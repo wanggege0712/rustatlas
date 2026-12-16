@@ -697,6 +697,10 @@ pub struct TextElement {
 }
 
 /// 面填充的线条图案。
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hatch {
     /// 线角度（度）。0 = 水平，逆时针为正。
@@ -728,6 +732,12 @@ pub struct MapFrame {
     /// 只画这个图层；`None` 表示所有可见图层。
     /// 地图册的每页地图框最终会用它锁定覆盖层。
     pub focus: Option<LayerId>,
+    /// 锁定图层时，其余可见图层是否淡显为背景。
+    ///
+    /// 关掉的话，高后果区页面就只剩一个色块 —— 管线、敏感点全没了，
+    /// 而"这片区在管线哪一侧"正是图册要回答的事。默认开。
+    #[serde(default = "default_true")]
+    pub context_layers: bool,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

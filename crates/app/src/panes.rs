@@ -890,6 +890,7 @@ fn default_layout_elements() -> Vec<atlas_core::Element> {
                 fit: MapFit::WholeCoverage { margin_pct: 0.02 },
                 border: true,
                 grid: false,
+                context_layers: true,
                 focus: None,
             }),
             overview_layers: None,
@@ -2126,6 +2127,8 @@ fn element_properties(ui: &mut Ui, state: &mut AppState) {
         ui.horizontal(|ui| {
             ui.checkbox(&mut mf.grid, RichText::new("经纬网").size(10.0))
                 .on_hover_text("内图廓经纬网 + 度分注记（Mercator 下经纬线都是直线）");
+            ui.checkbox(&mut mf.context_layers, RichText::new("环境图层").size(10.0))
+                .on_hover_text("锁定某一层时，其余可见图层淡显作背景（管线、敏感点才看得见）");
         });
     }
 

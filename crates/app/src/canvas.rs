@@ -159,7 +159,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         );
     }
 
-    draw_overview_furniture(&painter, state, view, rect);
+    draw_overview_furniture(&painter, view, rect);
     zoom_buttons(ui, state, rect);
 }
 
@@ -176,18 +176,52 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
         }
     }
 
-    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-    if scroll.abs() > 0.5
-        && let Some(hover) = resp.hover_pos()
-        && rect.contains(hover)
-    {
-        let factor = (f64::from(scroll) * 0.0035).exp();
-        let doc = state.doc_mut();
+    // 滚轮缩放。
+    //
+    // 早先读的是 `smooth_scroll_delta` —— 那是被 egui 平滑过的余量，会在随后
+    // 好几帧里持续非零。每帧都乘一次 `exp(scroll·k)`，一次滚轮就被放大成连乘，
+    // 手感是"越滚越冲、尺寸一下跳过头"。改用 `raw_scroll_delta`（只含本帧事件），
+    // 一次事件只应用一次。
+    //
+    // 触控板捏合与 Ctrl+滚轮走 `zoom_delta()`，和滚轮分开处理，别互相叠加。
+    let hover_in = resp.hover_pos().filter(|p| rect.contains(*p));
+    if let Some(hover) = hover_in {
         let v = View {
-            extent: doc.extent,
+            extent: state.doc().extent,
             screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
         };
-        doc.extent = v.zoomed_at(hover.x, hover.y, factor).extent;
+        let pinch = ui.input(|i| i.zoom_delta());
+        // 直接从本帧的原始事件里取滚轮量：`smooth_scroll_delta` 是平滑后的余量，
+        // 会在随后几帧里持续非零，每帧乘一次就成了连乘。
+        let scroll: f32 = ui.input(|i| {
+            i.raw
+                .events
+                .iter()
+                .map(|e| match e {
+                    egui::Event::MouseWheel { unit, delta, .. } => match unit {
+                        // 行/页单位折成像素，和默认行高对齐
+                        egui::MouseWheelUnit::Line => delta.y * 50.0,
+                        egui::MouseWheelUnit::Page => delta.y * 400.0,
+                        egui::MouseWheelUnit::Point => delta.y,
+                    },
+                    _ => 0.0,
+                })
+                .sum()
+        });
+        let factor = if (pinch - 1.0).abs() > 1e-4 {
+            f64::from(pinch)
+        } else if scroll.abs() > 0.5 {
+            (f64::from(scroll) * 0.0035).exp()
+        } else {
+            1.0
+        };
+        if (factor - 1.0).abs() > 1e-6 {
+            // 单次事件的倍率封顶：有些鼠标/触控板一次能报几百，不封会把视野
+            // 一步滚到地球另一边
+            let factor = factor.clamp(1.0 / 2.5, 2.5);
+            let doc = state.doc_mut();
+            doc.extent = v.zoomed_at(hover.x, hover.y, factor).extent;
+        }
     }
 
     if let Some(pos) = resp.hover_pos()
@@ -201,8 +235,11 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
         let [lon, lat] = unproject(wx, wy);
         state.status.lon = lon;
         state.status.lat = lat;
-        state.status.scale_denominator = v.scale_denominator(lat);
-        state.status.zoom_level = -(v.meters_per_pixel(lat).max(1e-9) / 156_543.0).log2();
+        // 比例尺按**视野中心**算：跟着鼠标算的话，鼠标一横向移动纬度就变，
+        // 每像素米数随之变，"好看刻度"的长度和数字都会跳。
+        let [_, c_lat] = unproject(v.extent.center()[0], v.extent.center()[1]);
+        state.status.scale_denominator = v.scale_denominator(c_lat);
+        state.status.zoom_level = -(v.meters_per_pixel(c_lat).max(1e-9) / 156_543.0).log2();
     } else if let Some(doc) = state.tabs.get(state.active_tab) {
         let v = View {
             extent: doc.extent,
@@ -277,7 +314,7 @@ fn pick(state: &AppState, lon: f64, lat: f64, tol: f64) -> Option<(atlas_core::L
     None
 }
 
-fn draw_overview_furniture(painter: &Painter, state: &AppState, view: View, rect: Rect) {
+fn draw_overview_furniture(painter: &Painter, view: View, rect: Rect) {
     // 指北针
     let c = egui::pos2(rect.min.x + 30.0, rect.min.y + 30.0);
     painter.circle_filled(c, 15.0, Color32::from_white_alpha(210));
@@ -300,8 +337,8 @@ fn draw_overview_furniture(painter: &Painter, state: &AppState, view: View, rect
         TEXT_WEAK,
     );
 
-    // 比例尺
-    let lat = state.status.lat;
+    // 比例尺：中心纬度，不是鼠标纬度（鼠标一动比例尺就跳，见 interact 里的注释）
+    let [_, lat] = atlas_render::unproject(view.extent.center()[0], view.extent.center()[1]);
     let mpp = view.meters_per_pixel(lat);
     if mpp > 0.0 {
         let (meters, px) = mapview::nice_length(mpp, 130.0);

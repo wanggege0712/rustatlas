@@ -23,6 +23,9 @@ pub struct MapOptions {
     /// 地图册的"这一页讲谁"：`(图层, 要素下标)`。其余要素淡化，
     /// 让当前要素从一群同色块里跳出来。
     pub focus_feature: Option<(LayerId, usize)>,
+    /// 整体淡化这一遍。地图框里用它把"周围环境图层"压下去：正片只留给
+    /// 锁定的那一层，但页面上仍能看到管线和敏感点。
+    pub dim_all: bool,
 }
 
 impl Default for MapOptions {
@@ -34,6 +37,7 @@ impl Default for MapOptions {
             unit_scale: 1.0,
             label_color: Rgba::rgb(0x54, 0x5F, 0x6B),
             focus_feature: None,
+            dim_all: false,
         }
     }
 }
@@ -72,9 +76,13 @@ pub fn draw(
         };
         for (i, f) in ds.features.iter().enumerate() {
             let mut st = resolve_style(layer, ds, f, opts.unit_scale);
-            if let Some((lid, fi)) = opts.focus_feature
-                && lid == layer.id
-                && i != fi
+            if opts.dim_all {
+                // 填充压得很淡（它是背景），线/点只压一半：图上要看得见管线
+                st.fill = dimmed_keep(st.fill, 0.18);
+                st.stroke = dimmed_keep(st.stroke, 0.55);
+            } else if opts
+                .focus_feature
+                .is_some_and(|(lid, fi)| lid == layer.id && i != fi)
             {
                 st.fill = dimmed(st.fill);
                 st.stroke = dimmed(st.stroke);
@@ -454,10 +462,15 @@ pub(crate) fn to_screen_geom(view: &View, geom: &Geom) -> ScreenGeom {
 
 /// 淡化：降饱和并向纸色靠，保留一点原色，邻居才不会被当成"没有数据"。
 fn dimmed(c: Rgba) -> Rgba {
+    dimmed_keep(c, 0.30)
+}
+
+/// 淡化但保留给定比例的原色。环境图层的**线**用更高的保留率：线本来就细，
+/// 压到 30% 在 300 dpi 下几乎看不见，管线就白画了。
+fn dimmed_keep(c: Rgba, keep: f32) -> Rgba {
     const PAPER: [u8; 3] = [0xF7, 0xF7, 0xF5];
-    const KEEP: f32 = 0.30;
     let mix =
-        |v: u8, p: u8| -> u8 { (f32::from(v) * KEEP + f32::from(p) * (1.0 - KEEP)).round() as u8 };
+        |v: u8, p: u8| -> u8 { (f32::from(v) * keep + f32::from(p) * (1.0 - keep)).round() as u8 };
     Rgba::new(
         mix(c.r, PAPER[0]),
         mix(c.g, PAPER[1]),
@@ -704,9 +717,21 @@ fn overlaps(a: &[f32; 4], b: &[f32; 4]) -> bool {
 pub fn extent_for_bbox(bbox: &atlas_core::BBox, aspect: f64) -> atlas_core::BBox {
     let [x0, y0] = project(bbox.min_x, bbox.max_y);
     let [x1, y1] = project(bbox.max_x, bbox.min_y);
-    atlas_core::BBox::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))
-        .padded(0.04)
-        .fit_aspect(aspect.max(0.05))
+    let mut b = atlas_core::BBox::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)).padded(0.04);
+    // 点要素的 bbox 宽高都是 0，外扩 4% 还是 0 —— 地图框会退化成一条线，
+    // 逐点出图就得到一页空白。给一个最小视野。
+    // 4e-4 的归一化 Mercator 约合 0.14° 经度（赤道约 15 km），够看点位周边环境。
+    const MIN_SPAN: f64 = 4e-4;
+    let [cx, cy] = b.center();
+    if b.width() < MIN_SPAN {
+        b.min_x = cx - MIN_SPAN * 0.5;
+        b.max_x = cx + MIN_SPAN * 0.5;
+    }
+    if b.height() < MIN_SPAN {
+        b.min_y = cy - MIN_SPAN * 0.5;
+        b.max_y = cy + MIN_SPAN * 0.5;
+    }
+    b.fit_aspect(aspect.max(0.05))
 }
 
 /// 由视口尺寸构造 `View`。
@@ -844,5 +869,30 @@ mod tests {
     fn degenerate_ring_has_no_center() {
         // 两个点连不成面
         assert!(polygon_center(&[vec![[0.0, 0.0], [1.0, 1.0]]]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod extent_tests {
+    use super::extent_for_bbox;
+    use atlas_core::BBox;
+
+    #[test]
+    fn point_bbox_gets_a_usable_extent() {
+        // 点要素：宽高皆为 0
+        let e = extent_for_bbox(&BBox::new(102.1, 23.0, 102.1, 23.0), 1.0);
+        assert!(e.is_valid());
+        assert!(e.width() > 1e-5, "宽度退化：{}", e.width());
+        assert!(e.height() > 1e-5, "高度退化：{}", e.height());
+        // 中心仍落在原来的点上
+        let [cx, _] = e.center();
+        let [x, _] = crate::project(102.1, 23.0);
+        assert!((cx - x).abs() < 1e-6);
+    }
+
+    #[test]
+    fn normal_bbox_keeps_its_shape() {
+        let e = extent_for_bbox(&BBox::new(102.0, 23.0, 102.2, 23.2), 1.0);
+        assert!(e.width() > 0.0 && e.height() > 0.0);
     }
 }
