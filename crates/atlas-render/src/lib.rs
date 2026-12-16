@@ -174,6 +174,35 @@ impl View {
         }
     }
 
+    /// 把视野夹回世界范围（Web Mercator 归一化 [0,1]²）。
+    ///
+    /// 在光标处连续放大时，锚点可能越来越靠近边缘，算出的视野会跑到世界外面 ——
+    /// 界面上就是"画面突然滚到找不着的地方"。夹一下就不用担心这种状态。
+    pub fn clamped_to_world(&self) -> Self {
+        const W: f64 = 1.0;
+        let mut w = self.extent.width();
+        let mut h = self.extent.height();
+        // 比世界还大就居中（缩小到极限时会出现）
+        let min_x;
+        let min_y;
+        if w >= W {
+            w = W;
+            min_x = 0.0;
+        } else {
+            min_x = self.extent.min_x.clamp(0.0, W - w);
+        }
+        if h >= W {
+            h = W;
+            min_y = 0.0;
+        } else {
+            min_y = self.extent.min_y.clamp(0.0, W - h);
+        }
+        Self {
+            extent: BBox::new(min_x, min_y, min_x + w, min_y + h),
+            screen: self.screen,
+        }
+    }
+
     pub fn panned(&self, dx_px: f32, dy_px: f32) -> Self {
         if self.screen.w <= 0.0 || self.screen.h <= 0.0 {
             return *self;
@@ -224,5 +253,38 @@ mod tests {
         };
         assert_eq!(v.to_screen(0.0, 0.0), [10.0, 20.0]);
         assert_eq!(v.to_screen(1.0, 1.0), [110.0, 70.0]);
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::{ScreenRect, View};
+    use atlas_core::BBox;
+
+    fn view(min_x: f64, min_y: f64, w: f64, h: f64) -> View {
+        View {
+            extent: BBox::new(min_x, min_y, min_x + w, min_y + h),
+            screen: ScreenRect::new(0.0, 0.0, 800.0, 600.0),
+        }
+    }
+
+    #[test]
+    fn zooming_at_a_corner_never_leaves_the_world() {
+        // 一直在左上角放大：锚点越来越靠边，视野会往外跑
+        let mut v = view(0.0, 0.0, 0.5, 0.5);
+        for _ in 0..20 {
+            v = v.zoomed_at(0.0, 0.0, 1.6).clamped_to_world();
+            assert!(v.extent.min_x >= -1e-9, "跑到世界左边：{}", v.extent.min_x);
+            assert!(v.extent.min_y >= -1e-9, "跑到世界上边：{}", v.extent.min_y);
+            assert!(v.extent.max_x <= 1.0 + 1e-9);
+            assert!(v.extent.max_y <= 1.0 + 1e-9);
+        }
+    }
+
+    #[test]
+    fn bigger_than_world_is_centered() {
+        let v = view(-0.2, -0.2, 1.6, 1.6).clamped_to_world();
+        assert!((v.extent.min_x).abs() < 1e-9 && (v.extent.max_x - 1.0).abs() < 1e-9);
+        assert!((v.extent.min_y).abs() < 1e-9 && (v.extent.max_y - 1.0).abs() < 1e-9);
     }
 }

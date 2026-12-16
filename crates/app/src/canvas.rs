@@ -172,7 +172,7 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
                 extent: doc.extent,
                 screen: ScreenRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
             };
-            doc.extent = v.panned(d.x, d.y).extent;
+            doc.extent = v.panned(d.x, d.y).clamped_to_world().extent;
         }
     }
 
@@ -220,7 +220,10 @@ fn interact(ui: &Ui, state: &mut AppState, resp: &Response, rect: Rect) {
             // 一步滚到地球另一边
             let factor = factor.clamp(1.0 / 2.5, 2.5);
             let doc = state.doc_mut();
-            doc.extent = v.zoomed_at(hover.x, hover.y, factor).extent;
+            doc.extent = v
+                .zoomed_at(hover.x, hover.y, factor)
+                .clamped_to_world()
+                .extent;
         }
     }
 
