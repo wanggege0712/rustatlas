@@ -1980,6 +1980,31 @@ fn series_panel(ui: &mut Ui, state: &mut AppState) {
 fn element_properties(ui: &mut Ui, state: &mut AppState) {
     use atlas_core::ElementKind;
 
+    // 工程信息：标题会被 `@atlas_name` 取用，是每一页的图名。此前根本没有编辑
+    // 入口 —— 界面上做出来的图册只能叫 "World Atlas"。
+    ui.label(RichText::new("工程信息").size(10.5).color(TEXT_WEAK));
+    egui::Grid::new("meta_grid")
+        .num_columns(2)
+        .spacing([6.0, 3.0])
+        .show(ui, |ui| {
+            for (label, key) in [("标题", 0), ("作者", 1), ("单位", 2), ("日期", 3)] {
+                ui.label(RichText::new(label).size(9.5).color(TEXT_FAINT));
+                let field = match key {
+                    0 => &mut state.project.meta.title,
+                    1 => &mut state.project.meta.author,
+                    2 => &mut state.project.meta.organization,
+                    _ => &mut state.project.meta.date,
+                };
+                ui.add(
+                    egui::TextEdit::singleline(field)
+                        .desired_width(140.0)
+                        .font(egui::TextStyle::Small),
+                );
+                ui.end_row();
+            }
+        });
+    ui.add_space(4.0);
+
     ui.label(RichText::new("页面").size(10.5).color(TEXT_WEAK));
     ui.horizontal(|ui| {
         ui.label(RichText::new("边框").size(9.5).color(TEXT_FAINT));
