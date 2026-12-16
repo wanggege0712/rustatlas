@@ -508,6 +508,50 @@ impl AppState {
         }
     }
 
+    /// 复制图层：连同符号、标注一起复制一份，名字加"副本"。
+    pub fn duplicate_layer(&mut self, id: LayerId) {
+        let Some(pos) = self.project.layers.iter().position(|l| l.id == id) else {
+            return;
+        };
+        let mut copy = self.project.layers[pos].clone();
+        copy.id = self.next_layer_id;
+        self.next_layer_id += 1;
+        copy.name = format!("{} 副本", copy.name);
+        // 数据原来是 Arc，clone 是引用计数 +1，不复制几何
+        if let Some(ds) = self.datasets.get(&id).cloned() {
+            self.datasets.insert(copy.id, ds);
+        }
+        let new_id = copy.id;
+        self.project.layers.insert(pos, copy);
+        self.selected_layer = Some(new_id);
+        self.push_log(format!("已复制图层：{new_id}"));
+    }
+
+    pub fn remove_layer(&mut self, id: LayerId) {
+        let Some(pos) = self.project.layers.iter().position(|l| l.id == id) else {
+            return;
+        };
+        // 覆盖层被删掉的话，地图系列得一起关掉，否则会按一个不存在的图层出页
+        if self.project.series.coverage == Some(id) {
+            self.project.series.coverage = None;
+            self.project.series.enabled = false;
+        }
+        for el in &mut self.project.elements {
+            if let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
+                && mf.focus == Some(id)
+            {
+                mf.focus = None;
+            }
+        }
+        self.project.layers.remove(pos);
+        self.datasets.remove(&id);
+        self.selection.remove(&id);
+        if self.selected_layer == Some(id) {
+            self.selected_layer = self.project.layers.first().map(|l| l.id);
+        }
+        self.rebuild_pages();
+    }
+
     pub fn zoom_to_layer(&mut self, id: LayerId) {
         let Some(ds) = self.datasets.get(&id) else {
             return;

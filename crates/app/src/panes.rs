@@ -406,6 +406,38 @@ fn layers_panel(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
+/// 图层右键菜单的动作。菜单里只记动作，真正执行放到菜单外 —— 菜单闭包里
+/// 只能借用 `state` 的一部分，直接改状态会撞借用检查。
+#[derive(Clone)]
+enum CtxAct {
+    Zoom,
+    SoloOn,
+    SoloOff,
+    Table,
+    Symbology,
+    LabelNone,
+    LabelField(String),
+    Coverage,
+    ExportCsv,
+    Duplicate,
+    Remove,
+    Move(i32),
+}
+
+/// 在资源管理器里定位文件。
+fn reveal_in_explorer(path: &str) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer")
+            .arg(format!("/select,{}", path))
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+    }
+}
+
 fn group_row(ui: &mut Ui, _state: &mut AppState, name: &str, count: usize) {
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::click());
@@ -542,24 +574,112 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
 
     let clicked = resp.clicked();
     let double = resp.double_clicked();
-    let mut act_zoom = false;
-    let mut act_toggle = false;
+    // 右键菜单：按 ArcGIS Pro 图层面板的习惯分组 —— 先视图，再数据，再组织。
+    // 菜单里只放真能用的项，不做"看起来像 Pro"的空壳。
+    let mut act: Option<CtxAct> = None;
     resp.context_menu(|ui| {
-        ui.set_min_width(150.0);
+        ui.set_min_width(190.0);
         if ui.button("缩放至图层").clicked() {
-            act_zoom = true;
+            act = Some(CtxAct::Zoom);
             ui.close();
         }
+        if ui.button("仅显示此图层").clicked() {
+            act = Some(CtxAct::SoloOn);
+            ui.close();
+        }
+        if ui.button("显示全部图层").clicked() {
+            act = Some(CtxAct::SoloOff);
+            ui.close();
+        }
+        ui.separator();
+
+        if ui.button("属性表").clicked() {
+            act = Some(CtxAct::Table);
+            ui.close();
+        }
+        if ui.button("符号系统").clicked() {
+            act = Some(CtxAct::Symbology);
+            ui.close();
+        }
+        ui.menu_button("标注", |ui| {
+            if ui.button("无").clicked() {
+                act = Some(CtxAct::LabelNone);
+                ui.close();
+            }
+            for f in &state
+                .datasets
+                .get(&id)
+                .map(|d| d.fields.iter().map(|x| x.name.clone()).collect::<Vec<_>>())
+                .unwrap_or_default()
+            {
+                if ui.button(f).clicked() {
+                    act = Some(CtxAct::LabelField(f.clone()));
+                    ui.close();
+                }
+            }
+        });
+        ui.separator();
+
         if ui
-            .button(if visible {
-                "隐藏图层"
-            } else {
-                "显示图层"
-            })
+            .button("设为地图系列覆盖层")
+            .on_hover_text("用这一层的每个要素出页")
             .clicked()
         {
-            act_toggle = true;
+            act = Some(CtxAct::Coverage);
             ui.close();
+        }
+        if ui.button("导出要素为 CSV…").clicked() {
+            act = Some(CtxAct::ExportCsv);
+            ui.close();
+        }
+        ui.separator();
+
+        if ui.button("复制图层").clicked() {
+            act = Some(CtxAct::Duplicate);
+            ui.close();
+        }
+        if ui.button("移除图层").clicked() {
+            act = Some(CtxAct::Remove);
+            ui.close();
+        }
+        ui.separator();
+
+        if ui.button("上移").clicked() {
+            act = Some(CtxAct::Move(-1));
+            ui.close();
+        }
+        if ui.button("下移").clicked() {
+            act = Some(CtxAct::Move(1));
+            ui.close();
+        }
+        if ui.button("置于顶层").clicked() {
+            act = Some(CtxAct::Move(-999));
+            ui.close();
+        }
+        if ui.button("置于底层").clicked() {
+            act = Some(CtxAct::Move(999));
+            ui.close();
+        }
+        ui.separator();
+
+        let path = state
+            .project
+            .layers
+            .iter()
+            .find(|l| l.id == id)
+            .and_then(|l| match &l.source {
+                atlas_core::SourceRef::File(p) => Some(p.clone()),
+                _ => None,
+            });
+        if let Some(p) = &path {
+            if ui.button("在资源管理器中显示").clicked() {
+                reveal_in_explorer(p);
+                ui.close();
+            }
+            if ui.button("复制数据源路径").clicked() {
+                ui.ctx().copy_text(p.clone());
+                ui.close();
+            }
         }
         ui.separator();
         ui.label(
@@ -568,12 +688,82 @@ fn layer_row(ui: &mut Ui, state: &mut AppState, id: atlas_core::LayerId, filter:
                 .color(TEXT_FAINT),
         );
     });
-    if act_zoom {
-        state.zoom_to_layer(id);
+
+    match act {
+        Some(CtxAct::Zoom) => state.zoom_to_layer(id),
+        Some(CtxAct::SoloOn) => {
+            for l in &mut state.project.layers {
+                l.visible = l.id == id;
+            }
+        }
+        Some(CtxAct::SoloOff) => {
+            for l in &mut state.project.layers {
+                l.visible = true;
+            }
+        }
+        Some(CtxAct::Table) => {
+            state.selected_layer = Some(id);
+            state.show_table = true;
+        }
+        Some(CtxAct::Symbology) => state.selected_layer = Some(id),
+        Some(CtxAct::LabelNone) => {
+            if let Some(l) = state.project.layers.iter_mut().find(|l| l.id == id) {
+                l.label_spans.clear();
+            }
+        }
+        Some(CtxAct::LabelField(f)) => {
+            if let Some(l) = state.project.layers.iter_mut().find(|l| l.id == id) {
+                l.label_spans = vec![atlas_core::TextSpan::Expr(f)];
+            }
+        }
+        Some(CtxAct::Coverage) => {
+            state.selected_layer = Some(id);
+            state.project.series.coverage = Some(id);
+            state.project.series.enabled = true;
+            for el in &mut state.project.elements {
+                if let atlas_core::ElementKind::MapFrame(mf) = &mut el.kind
+                    && mf.focus.is_none()
+                {
+                    mf.focus = Some(id);
+                }
+            }
+            state.rebuild_pages();
+            let n = state.page_total();
+            state.push_log(format!("覆盖层已设为该图层：{n} 页"));
+        }
+        Some(CtxAct::ExportCsv) => {
+            if let Some(ds) = state.datasets.get(&id).cloned()
+                && let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(format!("{}.csv", ds.name))
+                    .add_filter("CSV", &["csv"])
+                    .save_file()
+            {
+                match export_table_csv(&ds, None, None, None, &path) {
+                    Ok(n) => state.push_log(format!("已导出 {n} 行到 {}", path.display())),
+                    Err(e) => state.push_log(e),
+                }
+            }
+        }
+        Some(CtxAct::Duplicate) => state.duplicate_layer(id),
+        Some(CtxAct::Remove) => state.remove_layer(id),
+        // +1 上移一层、-1 下移一层；非零之外的巨值当置顶/置底
+        Some(CtxAct::Move(d)) if d.abs() > 100 => {
+            if d < 0 {
+                state.layer_to_top(id)
+            } else {
+                state.layer_to_bottom(id)
+            }
+        }
+        Some(CtxAct::Move(d)) => {
+            if d > 0 {
+                state.move_layer(id, 1)
+            } else {
+                state.move_layer(id, -1)
+            }
+        }
+        None => {}
     }
-    if act_toggle && let Some(l) = state.project.layers.iter_mut().find(|l| l.id == id) {
-        l.visible = !l.visible;
-    }
+
     if clicked {
         state.selected_layer = Some(id);
     }
@@ -1352,6 +1542,15 @@ fn layer_style_panel(ui: &mut Ui, state: &mut AppState) {
         return;
     };
 
+    // 名称就地可改：ArcGIS 里改名是在属性面板/内容列表里直接敲，这里给一样的入口
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("名称").size(9.5).color(TEXT_FAINT));
+        ui.add(
+            egui::TextEdit::singleline(&mut state.project.layers[pos].name)
+                .desired_width(150.0)
+                .font(egui::TextStyle::Small),
+        );
+    });
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(format!("样式 · {}", state.project.layers[pos].name))
