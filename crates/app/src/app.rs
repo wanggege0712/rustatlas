@@ -912,6 +912,33 @@ impl RustAtlas {
     }
 }
 
+/// 拖动分隔条之后的栏宽：夹在 [min, max] 内，拖到底也不会把栏拖没。
+fn nudge_width(cur: f32, delta: f32, min: f32, max: f32) -> f32 {
+    (cur + delta).clamp(min, max)
+}
+
+/// 画一条可拖的竖分隔条，返回本帧的水平拖动量（没拖就是 None）。
+///
+/// `sign` 决定"往右拖是变宽还是变窄"：左侧面板的右边线往右拖是变宽（-1），
+/// 右侧面板的左边线往右拖是变窄（+1）。
+fn drag_handle(ui: &mut egui::Ui, id: &str, edge_x: f32, y: egui::Rangef) -> Option<f32> {
+    // 6px 宽的热区骑在边线上：太窄抓不住，太宽会挡住面板边缘的按钮
+    let rect = egui::Rect::from_x_y_ranges(edge_x - 3.0..=edge_x + 3.0, y);
+    let resp = ui.interact(rect, ui.scope_id().with(id), egui::Sense::click_and_drag());
+    let p = ui.painter();
+    let stroke = if resp.hovered() || resp.dragged() {
+        egui::Stroke::new(2.0, atlas_ui::ACCENT)
+    } else {
+        egui::Stroke::new(1.0, BORDER)
+    };
+    p.vline(edge_x, y, stroke);
+    if resp.dragged() {
+        Some(resp.drag_delta().x)
+    } else {
+        None
+    }
+}
+
 impl eframe::App for RustAtlas {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -962,37 +989,57 @@ impl eframe::App for RustAtlas {
                 crate::panes::status(ui, &self.state);
             });
 
-        egui::Panel::left("layers")
-            .default_size(250.0)
-            .min_size(180.0)
-            .max_size((ui.available_width() * 0.45).max(260.0))
-            .resizable(true)
-            // 描边别省：resizable 的把手就长在这条边上，没线等于没提示，
-            // 用户只会以为"面板宽度不能调"
-            .frame(
-                egui::Frame::NONE
-                    .fill(PANEL)
-                    .inner_margin(Margin::symmetric(8, 6))
-                    .stroke(Stroke::new(1.0, BORDER)),
-            )
-            .show(ui, |ui| {
+        // 三块栏位自己切，不用 `egui::Panel`。
+        //
+        // `Panel` 返回的矩形取的是**内容的 min_rect**：右栏里只要有一行比栏宽
+        // （要素属性里的长编码就是），内容 rect 就撑到 800 多，egui 再按"右侧固定"
+        // 把它压回 304 宽 —— 结果整条栏被顶到窗口外面，屏幕上只剩一条缝，
+        // 看着就像"内容整体左移、文字被切掉左半"。
+        // 自己切 rect 就没有这种反馈回路：宽度是多少就画多少，超出的按 clip 掉。
+        let body = ui.available_rect_before_wrap();
+        let lw = self.state.left_w.min(body.width() * 0.45);
+        let rw = self.state.right_w.min(body.width() * 0.55);
+        let left_rect = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + lw, body.max.y));
+        let right_rect =
+            egui::Rect::from_min_max(egui::pos2(body.max.x - rw, body.min.y), body.max);
+        let center_rect = egui::Rect::from_min_max(
+            egui::pos2(left_rect.max.x, body.min.y),
+            egui::pos2(right_rect.min.x, body.max.y),
+        );
+
+        let side_frame = |fill: egui::Color32| {
+            egui::Frame::NONE
+                .fill(fill)
+                .inner_margin(Margin::symmetric(8, 6))
+                .stroke(Stroke::new(1.0, BORDER))
+        };
+
+        {
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("col_left")
+                    .max_rect(left_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            child.shrink_clip_rect(left_rect);
+            side_frame(PANEL).show(&mut child, |ui| {
+                ui.set_width(left_rect.width() - 18.0);
                 crate::panes::left(ui, &mut self.state);
             });
-
-        egui::Panel::right("tools")
-            .default_size(304.0)
-            .min_size(240.0)
-            .max_size((ui.available_width() * 0.5).max(320.0))
-            .resizable(true)
-            .frame(
-                egui::Frame::NONE
-                    .fill(PANEL)
-                    .inner_margin(Margin::symmetric(8, 6))
-                    .stroke(Stroke::new(1.0, BORDER)),
-            )
-            .show(ui, |ui| {
+        }
+        {
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("col_right")
+                    .max_rect(right_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            child.shrink_clip_rect(right_rect);
+            side_frame(PANEL).show(&mut child, |ui| {
+                ui.set_width(right_rect.width() - 18.0);
                 crate::panes::right(ui, &mut self.state);
             });
+        }
 
         if let Some(cmd) = self.state.pending_command.take() {
             self.dispatch(cmd);
@@ -1004,9 +1051,33 @@ impl eframe::App for RustAtlas {
         }
         self.poll_export_job(&ctx);
 
-        egui::CentralPanel::no_frame().show(ui, |ui| {
-            self.last_central = ui.available_size();
-            self.show_doc(ui);
-        });
+        {
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("col_center")
+                    .max_rect(center_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            child.shrink_clip_rect(center_rect);
+            self.last_central = center_rect.size();
+            self.show_doc(&mut child);
+        }
+
+        // 把手压在最上层：鼠标能稳定抓到，且不挡面板里的内容
+        for (id, edge, sign) in [
+            ("sep_left", left_rect.max.x, 1.0f32),
+            ("sep_right", right_rect.min.x, -1.0f32),
+        ] {
+            if let Some(d) = drag_handle(ui, id, edge, body.y_range()) {
+                if sign > 0.0 {
+                    self.state.left_w = nudge_width(self.state.left_w, d, 180.0, 520.0);
+                } else {
+                    self.state.right_w = nudge_width(self.state.right_w, -d, 240.0, 720.0);
+                }
+            }
+        }
+
+        // 根 Ui 的游标挪到底，免得后面的代码以为还有空间可用
+        ui.advance_cursor_after_rect(body);
     }
 }

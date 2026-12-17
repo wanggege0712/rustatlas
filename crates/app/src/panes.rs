@@ -1333,10 +1333,29 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
     }
 
     let row_h = 17.0;
-    let ncol = ds.fields.len() + 1;
-    // 小字号下 76px 大约能放四个汉字，再窄就认不出字段了
-    let total_w = (76.0 * ncol as f32).max(ui.available_width());
-    let cw = total_w / ncol as f32;
+    // 列宽按内容算。
+    //
+    // 早先是"总宽 / 列数"平均分，长值（`XY-PT-GHG-01-起点…` 这类编码）就
+    // 直接压到相邻列上 —— 两列的字符叠在一起，看着就是乱码。
+    // 现在：量一下表头和前若干行的实际文字宽度，夹在 [56, 220]；
+    // 仍然放不下的，画的时候按格 clip，绝不出格。
+    let col_w = column_widths(ui, &ds);
+    let total_w = col_w.iter().sum::<f32>().max(ui.available_width());
+    let col_x: Vec<f32> = {
+        let mut acc = 0.0;
+        let mut v = Vec::with_capacity(col_w.len());
+        for w in &col_w {
+            v.push(acc);
+            acc += *w;
+        }
+        v
+    };
+    let cell_rect = |left: f32, y: f32, col: usize| {
+        egui::Rect::from_min_size(
+            egui::pos2(left + col_x[col], y),
+            egui::vec2(col_w[col], row_h),
+        )
+    };
     let head_ink = to_color32(atlas_core::Rgba::rgb(0x5A, 0x64, 0x70));
     let body_ink = to_color32(atlas_core::Rgba::rgb(0x2E, 0x33, 0x39));
     let faint_ink = to_color32(atlas_core::Rgba::rgb(0x8A, 0x93, 0x9C));
@@ -1360,10 +1379,7 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
         .chain(ds.fields.iter().map(|f| f.name.as_str()))
         .enumerate()
     {
-        let cell = egui::Rect::from_min_size(
-            egui::pos2(head.left() + cw * col as f32, head.top()),
-            egui::vec2(cw, row_h),
-        );
+        let cell = cell_rect(head.left(), head.top(), col);
         let resp = ui.interact(
             cell,
             ui.scope_id().with(("th", id, col)),
@@ -1379,7 +1395,7 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
             }
             _ => "",
         };
-        ui.painter().text(
+        ui.painter().with_clip_rect(cell).text(
             egui::pos2(cell.left() + 4.0, cell.center().y),
             egui::Align2::LEFT_CENTER,
             format!("{name}{arrow}"),
@@ -1420,18 +1436,20 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
                 } else if i % 2 == 1 {
                     p.rect_filled(rect, 0, to_color32(atlas_core::Rgba::rgb(0xF7, 0xF6, 0xF3)));
                 }
-                p.text(
-                    egui::pos2(rect.left() + 4.0, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    (i + 1).to_string(),
-                    egui::FontId::proportional(9.5),
-                    faint_ink,
-                );
+                p.with_clip_rect(cell_rect(rect.left(), rect.top(), 0))
+                    .text(
+                        egui::pos2(rect.left() + 4.0, rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        (i + 1).to_string(),
+                        egui::FontId::proportional(9.5),
+                        faint_ink,
+                    );
                 let f = &ds.features[i];
                 for k in 0..ds.fields.len() {
                     let v = f.attrs.get(k).map(|a| a.as_str()).unwrap_or_default();
-                    p.text(
-                        egui::pos2(rect.left() + cw * (k + 1) as f32 + 4.0, rect.center().y),
+                    let cell = cell_rect(rect.left(), rect.top(), k + 1);
+                    p.with_clip_rect(cell.shrink2(egui::vec2(2.0, 0.0))).text(
+                        egui::pos2(cell.left() + 4.0, rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         v,
                         egui::FontId::proportional(9.5),
@@ -1448,6 +1466,37 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
     if let Some((i, add)) = click {
         state.select_feature(id, i, add);
     }
+}
+
+/// 量出每列该有多宽：表头和前若干行的实际文字宽度，夹在 [56, 220]。
+///
+/// 只采样前 60 行：大表逐行量太慢，而且这一列最长的值几乎总在靠前的位置。
+fn column_widths(ui: &egui::Ui, ds: &atlas_core::vector::VectorLayer) -> Vec<f32> {
+    const MIN: f32 = 56.0;
+    const MAX: f32 = 220.0;
+    const PAD: f32 = 14.0;
+    const SAMPLE: usize = 60;
+    let font = egui::FontId::proportional(9.5);
+    // `Painter::layout_no_wrap` 拿到的 Fonts 是可变的，不用自己去借 `ui.fonts`
+    let widths = |text: &str| -> f32 {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::BLACK)
+            .size()
+            .x
+            + PAD
+    };
+    let mut out = Vec::with_capacity(ds.fields.len() + 1);
+    out.push(widths("序号").clamp(MIN, MAX));
+    for (k, field) in ds.fields.iter().enumerate() {
+        let mut w = widths(&field.name);
+        for f in ds.features.iter().take(SAMPLE) {
+            if let Some(v) = f.attrs.get(k) {
+                w = w.max(widths(&v.as_str()));
+            }
+        }
+        out.push(w.clamp(MIN, MAX));
+    }
+    out
 }
 
 /// 属性表的显示顺序。

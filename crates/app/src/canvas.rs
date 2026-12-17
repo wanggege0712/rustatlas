@@ -345,7 +345,10 @@ fn draw_overview_furniture(painter: &Painter, view: View, rect: Rect) {
     let mpp = view.meters_per_pixel(lat);
     if mpp > 0.0 {
         let (meters, px) = mapview::nice_length(mpp, 130.0);
-        let px = px.clamp(24.0, rect.width() * 0.45);
+        // 地图视图被压得很窄时（右栏拖宽、窗口缩小），0.45*宽度 可能比下限 24 还小，
+        // `f32::clamp` 会直接 panic（min > max）—— 整个界面就此崩一帧。
+        let max_px = (rect.width() * 0.45).max(24.0);
+        let px = px.clamp(24.0, max_px);
         let x0 = rect.min.x + 22.0;
         let y0 = rect.max.y - 28.0;
         let h = 6.0;

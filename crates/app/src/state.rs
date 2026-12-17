@@ -146,6 +146,9 @@ pub struct AppState {
     pub table_filter: String,
     /// 导出 CSV 时只导选中行。
     pub csv_only_selection: bool,
+    /// 左栏 / 右栏宽度（自己管，见 app.rs 里的注释）
+    pub left_w: f32,
+    pub right_w: f32,
     /// 点符号图标的像素数据。导出端按路径取用。
     pub icon_images: std::collections::HashMap<String, atlas_core::IconImage>,
     /// 同一批图标在屏幕端用的纹理。
@@ -206,6 +209,11 @@ impl AppState {
             table_sort: None,
             table_filter: String::new(),
             csv_only_selection: false,
+            left_w: 250.0,
+            right_w: std::env::var("RUSTATLAS_RIGHT_W")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(304.0),
             icon_images: std::collections::HashMap::new(),
             icon_textures: std::collections::HashMap::new(),
             selection: std::collections::BTreeMap::new(),
