@@ -149,6 +149,8 @@ pub struct AppState {
     /// 左栏 / 右栏宽度（自己管，见 app.rs 里的注释）
     pub left_w: f32,
     pub right_w: f32,
+    /// 属性表高度（同上）
+    pub table_h: f32,
     /// 点符号图标的像素数据。导出端按路径取用。
     pub icon_images: std::collections::HashMap<String, atlas_core::IconImage>,
     /// 同一批图标在屏幕端用的纹理。
@@ -210,6 +212,7 @@ impl AppState {
             table_filter: String::new(),
             csv_only_selection: false,
             left_w: 250.0,
+            table_h: 190.0,
             right_w: std::env::var("RUSTATLAS_RIGHT_W")
                 .ok()
                 .and_then(|v| v.parse::<f32>().ok())

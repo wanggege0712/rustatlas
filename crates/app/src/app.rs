@@ -888,26 +888,52 @@ impl RustAtlas {
             .show(ui, |ui| {
                 crate::panes::doc_tabs(ui, &mut self.state);
             });
+
+        // 底部属性表也自己切，理由同左右栏：`Panel` 的高度取的是内容 min_rect，
+        // 表格一高就把表头挤出可视区（底边固定 → 顶部被裁）。这里高度来自
+        // `state.table_h`，拖动改它。
+        let mut doc_rect = ui.available_rect_before_wrap();
         if self.state.show_table {
-            // 高度可拖：默认 190，最矮 90（只露表头 + 两行），最高不超过窗口七成
-            let max_h = (ui.available_height() * 0.7).max(140.0);
-            egui::Panel::bottom("attr_table")
-                .default_size(190.0)
-                .min_size(90.0)
-                .max_size(max_h)
-                .resizable(true)
-                .frame(
-                    egui::Frame::NONE
-                        .fill(PANEL)
-                        .stroke(Stroke::new(1.0, BORDER)),
-                )
-                .show(ui, |ui| {
-                    crate::panes::attribute_table(ui, &mut self.state);
-                });
+            let h = self.state.table_h.min(doc_rect.height() * 0.7).max(90.0);
+            let table_rect = egui::Rect::from_min_max(
+                egui::pos2(doc_rect.min.x, doc_rect.max.y - h),
+                doc_rect.max,
+            );
+            {
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("attr_table")
+                        .max_rect(table_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                child.shrink_clip_rect(table_rect);
+                egui::Frame::NONE
+                    .fill(PANEL)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .show(&mut child, |ui| {
+                        ui.set_width(table_rect.width());
+                        crate::panes::attribute_table(ui, &mut self.state);
+                    });
+            }
+            let edge = table_rect.min.y;
+            if let Some(d) = drag_handle_h(ui, "sep_table", edge, doc_rect.x_range()) {
+                self.state.table_h = nudge_width(self.state.table_h, -d, 90.0, 900.0);
+            }
+            doc_rect.max.y = table_rect.min.y;
         }
-        match self.state.doc().kind {
-            DocKind::Map => crate::canvas::show(ui, &mut self.state),
-            DocKind::Layout => crate::layout::show(ui, &mut self.state),
+
+        {
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("doc_body")
+                    .max_rect(doc_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            child.shrink_clip_rect(doc_rect);
+            match self.state.doc().kind {
+                DocKind::Map => crate::canvas::show(&mut child, &mut self.state),
+                DocKind::Layout => crate::layout::show(&mut child, &mut self.state),
+            }
         }
     }
 }
@@ -915,6 +941,23 @@ impl RustAtlas {
 /// 拖动分隔条之后的栏宽：夹在 [min, max] 内，拖到底也不会把栏拖没。
 fn nudge_width(cur: f32, delta: f32, min: f32, max: f32) -> f32 {
     (cur + delta).clamp(min, max)
+}
+
+/// 横分隔条（属性表上方），返回本帧的竖向拖动量。
+fn drag_handle_h(ui: &mut egui::Ui, id: &str, edge_y: f32, x: egui::Rangef) -> Option<f32> {
+    let rect = egui::Rect::from_x_y_ranges(x, edge_y - 3.0..=edge_y + 3.0);
+    let resp = ui.interact(rect, ui.scope_id().with(id), egui::Sense::click_and_drag());
+    let stroke = if resp.hovered() || resp.dragged() {
+        egui::Stroke::new(2.0, atlas_ui::ACCENT)
+    } else {
+        egui::Stroke::new(1.0, BORDER)
+    };
+    ui.painter().hline(x, edge_y, stroke);
+    if resp.dragged() {
+        Some(resp.drag_delta().y)
+    } else {
+        None
+    }
 }
 
 /// 画一条可拖的竖分隔条，返回本帧的水平拖动量（没拖就是 None）。
