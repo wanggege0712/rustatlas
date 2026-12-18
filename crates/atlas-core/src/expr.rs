@@ -276,22 +276,59 @@ impl Expr {
     /// 这条要素是否满足表达式。字段不存在按 false 处理 —— 与其报错，
     /// 不如让用户看到"0 页"再看表达式。
     pub fn eval(&self, ds: &VectorLayer, feature_index: usize) -> bool {
-        let Some(f) = ds.features.get(feature_index) else {
-            return false;
-        };
+        // 三值逻辑：None = 这个条件对这份数据无意义（字段不存在）。
+        // 不能当 false —— Not(假字段) 会因此变成全部命中，
+        // 界面上看着像筛成功了，实际是把整张表都放行。
+        self.eval3(ds, feature_index).unwrap_or(false)
+    }
+
+    /// 表达式引用到的所有字段名。
+    pub fn fields(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        self.collect_fields(&mut out);
+        out
+    }
+
+    fn collect_fields<'a>(&'a self, out: &mut Vec<&'a str>) {
+        match self {
+            Self::Cmp { field, .. } => out.push(field),
+            Self::And(a, b) | Self::Or(a, b) => {
+                a.collect_fields(out);
+                b.collect_fields(out);
+            }
+            Self::Not(a) => a.collect_fields(out),
+        }
+    }
+
+    /// 表达式里在 ds 中不存在的字段。空 vec = 字段齐全。
+    pub fn missing_fields(&self, ds: &VectorLayer) -> Vec<String> {
+        self.fields()
+            .into_iter()
+            .filter(|f| ds.field_index(f).is_none())
+            .map(|f| f.to_owned())
+            .collect()
+    }
+
+    fn eval3(&self, ds: &VectorLayer, i: usize) -> Option<bool> {
+        let f = ds.features.get(i)?;
         match self {
             Self::Cmp { field, op, value } => {
-                let Some(i) = ds.field_index(field) else {
-                    return false;
-                };
-                match f.attrs.get(i) {
-                    Some(v) => compare(v, *op, value),
-                    None => false,
-                }
+                let idx = ds.field_index(field)?;
+                f.attrs.get(idx).map(|v| compare(v, *op, value))
             }
-            Self::And(a, b) => a.eval(ds, feature_index) && b.eval(ds, feature_index),
-            Self::Or(a, b) => a.eval(ds, feature_index) || b.eval(ds, feature_index),
-            Self::Not(a) => !a.eval(ds, feature_index),
+            Self::And(a, b) => match (a.eval3(ds, i), b.eval3(ds, i)) {
+                // 任一侧确定是 false，整个与就是 false（哪怕另一侧无意义）
+                (Some(false), _) | (_, Some(false)) => Some(false),
+                (Some(x), Some(y)) => Some(x && y),
+                _ => None,
+            },
+            Self::Or(a, b) => match (a.eval3(ds, i), b.eval3(ds, i)) {
+                (Some(true), _) | (_, Some(true)) => Some(true),
+                (Some(x), Some(y)) => Some(x || y),
+                _ => None,
+            },
+            // 无意义取反仍然无意义 —— 这里正是原先出错的地方
+            Self::Not(a) => a.eval3(ds, i).map(|v| !v),
         }
     }
 }
@@ -370,6 +407,40 @@ mod tests {
             vec![1, 2]
         );
         assert_eq!(hits("not 类型 = \"耕地\""), vec![1]);
+    }
+
+    #[test]
+    fn unknown_field_does_not_leak_through_not() {
+        // 字段不存在时整个条件"无意义"。若把它当 false，not 一取反就变成
+        // 全部命中 —— 界面上显示"命中 3 / 3"，看着像筛成功了。
+        let ds = layer();
+        let e = parse("not 不存在的列 > 5").unwrap();
+        assert!(
+            hits("not 不存在的列 > 5").is_empty(),
+            "不存在的字段被 not 之后放行了全部要素"
+        );
+        assert_eq!(e.missing_fields(&ds), vec!["不存在的列".to_string()]);
+    }
+
+    #[test]
+    fn and_with_known_false_is_still_false() {
+        // 一侧确定 false、另一侧字段不存在：结果仍是 false，不该变成"无意义"
+        let ds = layer();
+        let e = parse("面积 > 1000 and 不存在的列 > 5").unwrap();
+        assert!(hits("面积 > 1000 and 不存在的列 > 5").is_empty());
+        assert_eq!(e.missing_fields(&ds).len(), 1);
+    }
+
+    #[test]
+    fn missing_fields_is_empty_for_valid_expr() {
+        let ds = layer();
+        assert!(parse("面积 > 100").unwrap().missing_fields(&ds).is_empty());
+        assert!(
+            parse("类型 = \"耕地\" or 面积 < 50")
+                .unwrap()
+                .missing_fields(&ds)
+                .is_empty()
+        );
     }
 
     #[test]

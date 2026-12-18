@@ -1260,7 +1260,17 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
         );
         if !state.table_filter.trim().is_empty() {
             match atlas_core::expr::parse(&state.table_filter) {
-                Ok(e) => filter_expr = Some(e),
+                Ok(e) => {
+                    // 字段不存在必须报出来。`eval` 对无意义的条件返回 false，
+                    // 表格会整片空白，用户只会以为"数据没加载"。
+                    // 切换图层后最容易踩：筛选条件还留着上一层的字段名。
+                    let missing = e.missing_fields(&ds);
+                    if missing.is_empty() {
+                        filter_expr = Some(e);
+                    } else {
+                        filter_err = Some(format!("本图层没有字段：{}", missing.join("、")));
+                    }
+                }
                 Err(e) => filter_err = Some(e),
             }
         }
@@ -1326,7 +1336,7 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
     });
     if let Some(e) = &filter_err {
         ui.label(
-            RichText::new(format!("表达式有误：{e}"))
+            RichText::new(e.clone())
                 .size(9.0)
                 .color(to_color32(atlas_core::Rgba::rgb(0xC0, 0x39, 0x2B))),
         );

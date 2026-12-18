@@ -5,7 +5,7 @@
 use std::fmt;
 use std::path::Path;
 
-use atlas_core::vector::{AttrValue, Feature, FieldDef, FieldType, Geom, VectorLayer};
+use atlas_core::vector::{AttrValue, Feature, FieldDef, Geom, VectorLayer};
 use atlas_core::{BBox, GeometryKind};
 use atlas_render::crs::Crs;
 
@@ -95,12 +95,18 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
             attrs.resize(field_names.len(), AttrValue::Null);
         }
         if fields.is_empty() {
+            // 字段类型按 DBF 描述符定，不从第一行的值猜：
+            // 首行是空值（很常见）时猜出来的永远是 Text，排序就把数字当字符串排。
             fields = field_names
                 .iter()
-                .zip(&attrs)
-                .map(|(n, v)| FieldDef {
+                .enumerate()
+                .map(|(k, n)| FieldDef {
                     name: n.clone(),
-                    ty: field_type(v),
+                    ty: table
+                        .field_kinds
+                        .get(k)
+                        .copied()
+                        .unwrap_or(atlas_core::vector::FieldType::Text),
                 })
                 .collect();
         }
@@ -176,15 +182,6 @@ fn convert_shape(shape: &shapefile::Shape, crs: &Crs) -> Option<Geom> {
         shapefile::Shape::NullShape => None,
         // Multipoint / Multipatch 在 M2 不处理，静默跳过而不是整份失败。
         _ => None,
-    }
-}
-
-fn field_type(v: &AttrValue) -> FieldType {
-    match v {
-        AttrValue::Int(_) => FieldType::Int,
-        AttrValue::Num(_) => FieldType::Float,
-        AttrValue::Str(_) => FieldType::Text,
-        AttrValue::Null => FieldType::Text,
     }
 }
 

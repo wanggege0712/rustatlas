@@ -894,7 +894,7 @@ impl RustAtlas {
         // `state.table_h`，拖动改它。
         let mut doc_rect = ui.available_rect_before_wrap();
         if self.state.show_table {
-            let h = self.state.table_h.min(doc_rect.height() * 0.7).max(90.0);
+            let h = table_height(doc_rect.height(), self.state.table_h);
             let table_rect = egui::Rect::from_min_max(
                 egui::pos2(doc_rect.min.x, doc_rect.max.y - h),
                 doc_rect.max,
@@ -941,6 +941,35 @@ impl RustAtlas {
 /// 拖动分隔条之后的栏宽：夹在 [min, max] 内，拖到底也不会把栏拖没。
 fn nudge_width(cur: f32, delta: f32, min: f32, max: f32) -> f32 {
     (cur + delta).clamp(min, max)
+}
+
+/// 三栏宽度分配：左、右两栏各按自己的愿望值，但**必须**给中央区留下余量。
+///
+/// 早先是两个独立上限（`min(左, 0.45×宽)` 与 `min(右, 0.55×宽)`），
+/// 加起来正好 100% —— 两栏都拖到顶时中央区宽 0，`Rect::from_min_max` 拿到
+/// min.x > max.x 的倒置矩形，地图整块消失，还会连带后面的裁剪计算出怪值。
+fn split_widths(body: f32, want_left: f32, want_right: f32) -> (f32, f32) {
+    // 中央区最少留 120：再窄连一条比例尺都放不下
+    const MIN_CENTER: f32 = 120.0;
+    let avail = (body - MIN_CENTER).max(0.0);
+    let want_sum = want_left + want_right;
+    if want_sum <= avail || want_sum <= 0.0 {
+        (want_left, want_right)
+    } else {
+        // 两个愿望按比例缩放，保证加起来不超过 avail
+        let k = avail / want_sum;
+        (want_left * k, want_right * k)
+    }
+}
+
+/// 属性表高度：不超过可用高度，正常窗口下尊重用户拖动。
+///
+/// `min(0.7×可用高).max(90)` 在矮窗口里会算出比可用空间还高的表 —— 后面那句
+/// `doc_rect.max.y = table_rect.min.y` 于是把地图区压成负高度。
+fn table_height(avail_h: f32, want: f32) -> f32 {
+    const MIN_H: f32 = 90.0;
+    let cap = (avail_h * 0.7).max(0.0);
+    want.min(cap).max(MIN_H.min(avail_h)).min(avail_h)
 }
 
 /// 横分隔条（属性表上方），返回本帧的竖向拖动量。
@@ -1040,8 +1069,7 @@ impl eframe::App for RustAtlas {
         // 看着就像"内容整体左移、文字被切掉左半"。
         // 自己切 rect 就没有这种反馈回路：宽度是多少就画多少，超出的按 clip 掉。
         let body = ui.available_rect_before_wrap();
-        let lw = self.state.left_w.min(body.width() * 0.45);
-        let rw = self.state.right_w.min(body.width() * 0.55);
+        let (lw, rw) = split_widths(body.width(), self.state.left_w, self.state.right_w);
         let left_rect = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + lw, body.max.y));
         let right_rect =
             egui::Rect::from_min_max(egui::pos2(body.max.x - rw, body.min.y), body.max);

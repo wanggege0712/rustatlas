@@ -10,10 +10,25 @@
 use std::io::Read;
 use std::path::Path;
 
-use atlas_core::vector::AttrValue;
+use atlas_core::vector::{AttrValue, FieldType};
+
+/// 字段的声明类型，取自 DBF 的字段描述符（不是从值里猜）。
+///
+/// 猜值会在"首行为空"时把一个数值字段判成文本，于是 `10` 排在 `9` 前面。
+/// 直接用 core 的 `FieldType`，免得两套枚举各改一遍。
+fn field_type_of(ty: u8) -> FieldType {
+    match ty {
+        b'N' | b'I' | b'+' => FieldType::Int,
+        b'F' | b'B' | b'O' => FieldType::Float,
+        b'D' | b'T' | b'@' => FieldType::Date,
+        b'L' => FieldType::Bool,
+        _ => FieldType::Text,
+    }
+}
 
 pub struct Table {
     pub field_names: Vec<String>,
+    pub field_kinds: Vec<FieldType>,
     /// 与几何按序号一一对应；`deleted` 的记录配对时跳过。
     pub records: Vec<Record>,
 }
@@ -121,8 +136,11 @@ pub fn read(path: &Path) -> Result<Table, String> {
         })
         .collect();
 
+    let field_kinds = descs.iter().map(|d| field_type_of(d.ty)).collect();
+
     Ok(Table {
         field_names,
+        field_kinds,
         records,
     })
 }
@@ -245,6 +263,18 @@ mod tests {
         std::fs::write(dir.join("a.cpg"), "UTF-8").unwrap();
         assert_eq!(detect_encoding(&p, &descs, &rows), Encoding::Utf8);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn field_type_comes_from_the_descriptor_not_the_first_value() {
+        // 首行是空格（NULL）的数值字段，仍应判成 Int ——
+        // 早先按"第一行的值"猜，这里会得到 Text，排序就把 10 排在 9 前面。
+        assert_eq!(field_type_of(b'N'), FieldType::Int);
+        assert_eq!(field_type_of(b'I'), FieldType::Int);
+        assert_eq!(field_type_of(b'F'), FieldType::Float);
+        assert_eq!(field_type_of(b'D'), FieldType::Date);
+        assert_eq!(field_type_of(b'L'), FieldType::Bool);
+        assert_eq!(field_type_of(b'C'), FieldType::Text);
     }
 
     #[test]
