@@ -143,7 +143,11 @@ pub struct AppState {
     /// 列数不够时会指到不存在的字段。
     pub table_sort: Option<(LayerId, usize, bool)>,
     /// 属性表筛选表达式（复用页面查询那套语法）。
+    ///
+    /// 记住它是为哪个图层写的。换图层后如果新图层没有这些字段，
+    /// 筛选自动清空 —— 否则表格整片空白，用户只看到红字，不知道要手动删。
     pub table_filter: String,
+    pub table_filter_layer: Option<LayerId>,
     /// 导出 CSV 时只导选中行。
     pub csv_only_selection: bool,
     /// 左栏 / 右栏宽度（自己管，见 app.rs 里的注释）
@@ -210,6 +214,7 @@ impl AppState {
             show_table: false,
             table_sort: None,
             table_filter: String::new(),
+            table_filter_layer: None,
             csv_only_selection: false,
             left_w: 250.0,
             table_h: 190.0,

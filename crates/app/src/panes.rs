@@ -1248,6 +1248,17 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
     });
 
     // 筛选：复用页面查询那套表达式，学一次两处都能用
+    //
+    // 换图层时把上一层的筛选清掉：条件里写的是别的图层的字段名，留着只会让表格
+    // 整片空白，用户还得自己发现并手动删。这里是惰性失效 —— `selected_layer`
+    // 有近十处赋值点，逐个加重置必然漏，只认"当前是哪个图层写的"最可靠。
+    if state.table_filter_layer != Some(id) {
+        if !state.table_filter.trim().is_empty() {
+            state.push_log("换图层，已清空上一层的筛选条件");
+        }
+        state.table_filter.clear();
+        state.table_filter_layer = Some(id);
+    }
     let mut filter_err: Option<String> = None;
     let mut filter_expr: Option<atlas_core::expr::Expr> = None;
     ui.horizontal(|ui| {

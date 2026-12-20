@@ -73,7 +73,10 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
     let mut fields: Vec<FieldDef> = Vec::new();
     let mut features = Vec::new();
     let mut bbox = BBox::EMPTY;
-    let mut kind: Option<GeometryKind> = None;
+    // 混几何（点/线/面同在一个 shp 里，规范不允许但现实存在）时按数量取多数：
+    // 原先用 get_or_insert 固定成第一个要素的类型，后续几何就被当成那种画 ——
+    // 面图层里夹一条线，线会被当成面填色，画出来是个色块。
+    let mut kind_count = [0usize; 3];
 
     // 几何与记录按序号对齐：几何按 .shp 顺序出，属性来自我们自己读的表
     for (idx, item) in reader.iter_shapes().enumerate() {
@@ -82,7 +85,7 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
         let Some(geom) = convert_shape(&shape, &crs) else {
             continue;
         };
-        kind.get_or_insert(geom.kind());
+        kind_count[kind_index(geom.kind())] += 1;
 
         // 属性按序号取。删除标记（0x2A）的记录照旧带出：shapefile 0.9 不按
         // 删除标记过滤几何，这里要是把它们置空，同一份数据在改前改后会"属性变没了"。
@@ -120,6 +123,18 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
         });
     }
 
+    // 全都是 NullShape 或被跳过的几何时按面处理（和改动前一致）
+    let kind = dominant_kind(&kind_count).unwrap_or(GeometryKind::Polygon);
+    if kind_count.iter().filter(|&&c| c > 0).count() > 1 {
+        let parts: Vec<String> = KIND_ORDER
+            .iter()
+            .zip(kind_count)
+            .filter(|(_, c)| *c > 0)
+            .map(|(k, c)| format!("{} {c}", k.label()))
+            .collect();
+        log_mixed_kind(path, &parts, kind);
+    }
+
     let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -127,7 +142,7 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
 
     Ok(VectorLayer {
         name,
-        kind: kind.unwrap_or(GeometryKind::Polygon),
+        kind,
         fields,
         features,
         bbox,
@@ -135,6 +150,50 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
         crs_wkt,
         source: path.to_path_buf(),
     })
+}
+
+/// 三个几何类型在计数器里的下标。
+const KIND_ORDER: [GeometryKind; 3] = [
+    GeometryKind::Point,
+    GeometryKind::Line,
+    GeometryKind::Polygon,
+];
+
+const fn kind_index(k: GeometryKind) -> usize {
+    match k {
+        GeometryKind::Point => 0,
+        GeometryKind::Line => 1,
+        GeometryKind::Polygon => 2,
+    }
+}
+
+/// 数量最多的那种几何；一种都没有时返回 None。
+///
+/// 平票时按「点 < 线 < 面」的固定顺序取 —— 结果必须可重复，不能依赖
+/// 迭代顺序，否则同一份数据两次打开画法可能不一样。
+fn dominant_kind(counts: &[usize; 3]) -> Option<GeometryKind> {
+    let mut best: Option<(usize, usize)> = None;
+    for (i, &c) in counts.iter().enumerate() {
+        if c == 0 {
+            continue;
+        }
+        match best {
+            Some((_, bc)) if bc >= c => {}
+            _ => best = Some((i, c)),
+        }
+    }
+    best.map(|(i, _)| KIND_ORDER[i])
+}
+
+/// 混几何时在 stderr 提一句：画出来的样子只按主导类型走，
+/// 少数派要素会被当成那种类型渲染，用户得知道是怎么回事。
+fn log_mixed_kind(path: &std::path::Path, parts: &[String], kind: GeometryKind) {
+    eprintln!(
+        "[atlas-io] {} 混几何（{}），按多数当作{}",
+        path.file_name().unwrap_or_default().to_string_lossy(),
+        parts.join(" / "),
+        kind.label()
+    );
 }
 
 fn convert_shape(shape: &shapefile::Shape, crs: &Crs) -> Option<Geom> {
@@ -193,6 +252,35 @@ mod tests {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../samples/ArcGIS_Resource/ArcGIS Pro批量出图示例数据")
             .join(name)
+    }
+
+    #[test]
+    fn dominant_kind_counts_geometries() {
+        assert_eq!(kind_index(GeometryKind::Point), 0);
+        assert_eq!(kind_index(GeometryKind::Line), 1);
+        assert_eq!(kind_index(GeometryKind::Polygon), 2);
+        assert_eq!(dominant_kind(&[0, 3, 9]), Some(GeometryKind::Polygon));
+        assert_eq!(dominant_kind(&[5, 1, 0]), Some(GeometryKind::Point));
+    }
+
+    /// 混几何时按数量取多数，而不是「第一个要素是什么就是什么」。
+    /// 原先用 get_or_insert：面图层里先出现的线会把整层判成线。
+    #[test]
+    fn dominant_kind_ignores_geometry_order() {
+        // 先来一条线，后面 4 个面：主导类型必须是面
+        assert_eq!(
+            dominant_kind(&[0, 1, 4]),
+            Some(GeometryKind::Polygon),
+            "少数派决定了整层类型"
+        );
+        // 平票时取固定顺序里的第一个，结果必须可重复
+        assert_eq!(dominant_kind(&[2, 2, 2]), Some(GeometryKind::Point));
+    }
+
+    /// 全是 NullShape / 被跳过的几何时返回 None，调用处按面兜底，不能 panic。
+    #[test]
+    fn dominant_kind_of_empty_is_none() {
+        assert_eq!(dominant_kind(&[0, 0, 0]), None);
     }
 
     #[test]
