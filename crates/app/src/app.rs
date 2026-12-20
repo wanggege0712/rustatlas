@@ -444,9 +444,15 @@ impl RustAtlas {
                             Some((lid, col, desc)) if lid == id => Some((col, desc)),
                             _ => None,
                         };
-                        let filter = atlas_core::expr::parse(&state.table_filter)
-                            .ok()
-                            .filter(|_| !state.table_filter.trim().is_empty());
+                        // 和属性表同样的口径：条件只对写它的那个图层生效。
+                        // 换图层后残留的字段名会让 eval 判成"无意义"、导出一个空表。
+                        let filter = if state.table_filter_layer == Some(id) {
+                            atlas_core::expr::parse(&state.table_filter)
+                                .ok()
+                                .filter(|_| !state.table_filter.trim().is_empty())
+                        } else {
+                            None
+                        };
                         // RUSTATLAS_TABLE_CSV_SELECTED=1 只导选中集
                         let keep: Option<Vec<usize>> =
                             if std::env::var("RUSTATLAS_TABLE_CSV_SELECTED").is_ok() {
