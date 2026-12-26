@@ -831,6 +831,17 @@ impl AppState {
         self.page_index.pages.get(i)
     }
 
+    /// 日志里的页数说明尾巴：有警告就连上，否则空串。
+    ///
+    /// 只写「0 页」等于没说 —— 原因（名称全空被跳过 / 条件太严）在 warning 里，
+    /// 而日志正是无头诊断时唯一的出口。
+    pub fn pages_note(&self) -> String {
+        match &self.page_index.warning {
+            Some(w) => format!("，{w}"),
+            None => String::new(),
+        }
+    }
+
     pub fn page_total(&self) -> u32 {
         self.page_index.pages.len() as u32
     }
@@ -876,7 +887,8 @@ impl AppState {
         self.project.series.coverage = Some(id);
         self.project.series.name_field = name;
         self.rebuild_pages();
-        self.push_log(format!("地图系列已启用：{} 页", self.page_total()));
+        let note = self.pages_note();
+        self.push_log(format!("地图系列已启用：{} 页{note}", self.page_total()));
     }
 }
 

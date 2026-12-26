@@ -2254,7 +2254,8 @@ fn series_panel(ui: &mut Ui, state: &mut AppState) {
 
     if rebuild {
         state.rebuild_pages();
-        state.push_log(format!("页面已重建：{} 页", state.page_total()));
+        let note = state.pages_note();
+        state.push_log(format!("页面已重建：{} 页{note}", state.page_total()));
     }
 }
 
