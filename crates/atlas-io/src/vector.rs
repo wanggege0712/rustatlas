@@ -70,6 +70,16 @@ pub fn read_shapefile(path: &Path) -> Result<VectorLayer, IoError> {
     let table = crate::dbf::read(&dbf_path).map_err(IoError::Shape)?;
     let field_names: Vec<String> = table.field_names.clone();
 
+    // 带删除标记的记录照旧当有用数据（几何侧也不过滤），但要提一句：
+    // 用户往往不知道自己的 shp 里有删过没整理的要素。
+    let deleted = table.records.iter().filter(|r| r.deleted).count();
+    if deleted > 0 {
+        eprintln!(
+            "[atlas-io] {} 有 {deleted} 条记录带删除标记，仍按未删处理（几何侧也不过滤）",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+    }
+
     let mut fields: Vec<FieldDef> = Vec::new();
     let mut features = Vec::new();
     let mut bbox = BBox::EMPTY;

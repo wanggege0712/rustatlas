@@ -106,6 +106,12 @@ pub fn build_index(ds: &VectorLayer, series: &MapSeries) -> PageIndex {
         })
         .collect();
 
+    // 「跳过空名称」也可能把要素全滤掉。也是 0 页，但原因完全不同 ——
+    // 不说清楚，用户只看到「0 页」，只会以为软件坏了。
+    if pages.is_empty() && warning.is_none() && series.skip_empty && !ds.features.is_empty() {
+        warning = Some("名称字段全为空，已按「跳过空名称」滤掉全部要素".to_string());
+    }
+
     // 一页都没有多半是查询条件太严：说清楚，别让人以为软件坏了。
     if pages.is_empty() && warning.is_none() && !matches!(series.query, PageQuery::All) {
         warning = Some("没有要素满足查询条件".to_string());
@@ -212,6 +218,26 @@ mod tests {
         let idx = build_index(&ds, &series);
         // 顺序 3,2,1 → 升序排列后第一页应是 顺序=1 的"单元3"
         assert_eq!(idx.pages[0].label, "单元3");
+    }
+
+    /// 「跳过空名称」把要素全滤掉时也要给原因：同样是 0 页，
+    /// 但和「查询条件太严」不是一回事，界面只显示「0 页」等于没说。
+    #[test]
+    fn skip_empty_that_drops_everything_says_why() {
+        let mut ds = sample();
+        for f in &mut ds.features {
+            f.attrs[0] = AttrValue::Str(String::new());
+        }
+        let series = MapSeries {
+            enabled: true,
+            name_field: "名称".into(),
+            skip_empty: true,
+            ..MapSeries::default()
+        };
+        let idx = build_index(&ds, &series);
+        assert!(idx.pages.is_empty());
+        let w = idx.warning.expect("应给出提示");
+        assert!(w.contains("跳过空名称"), "提示文案：{w}");
     }
 
     #[test]

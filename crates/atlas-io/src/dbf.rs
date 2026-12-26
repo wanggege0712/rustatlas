@@ -29,12 +29,15 @@ fn field_type_of(ty: u8) -> FieldType {
 pub struct Table {
     pub field_names: Vec<String>,
     pub field_kinds: Vec<FieldType>,
-    /// 与几何按序号一一对应；`deleted` 的记录配对时跳过。
+    /// 与几何按序号一一对应。带删除标记的记录**照旧保留**：几何侧同样不按
+    /// 标记过滤，这里若跳过，属性就会整体错位。
     pub records: Vec<Record>,
 }
 
 pub struct Record {
     pub values: Vec<AttrValue>,
+    /// 删除标记（记录首字节 0x2A）。读进来只作提示：数据里带这个标记
+    /// 往往说明有人删过要素却没整理 shp，出图时该提醒一句。
     pub deleted: bool,
 }
 
@@ -186,6 +189,35 @@ fn trim_raw(mut b: &[u8]) -> &[u8] {
 }
 
 fn parse_value(ty: u8, raw: &[u8], enc: Encoding) -> AttrValue {
+    // 二进制类型必须拿原始字节：小端整数的高位字节本来就是 0x00，
+    // 走过 trim_raw 会被当成"尾部空白"削掉，4 字节只剩 1 字节 —— 整列变空值。
+    match ty {
+        // 32 位有符号整数（dBASE IV 的 I，FoxPro 的自增 +）
+        b'I' | b'+' => {
+            return match raw.first_chunk::<4>() {
+                Some(a) => AttrValue::Int(i64::from(i32::from_le_bytes(*a))),
+                None => AttrValue::Null,
+            };
+        }
+        // 8 字节小端双精度。shapefile 规范里没有这两个，但 FoxPro 的 dbf 有，
+        // 而 field_type_of 已经把它们当数值声明了 —— 解析也得跟上，否则
+        // "类型写浮点、值是乱码文本"，排序直接按字符串走。
+        b'O' | b'B' => {
+            return match raw.first_chunk::<8>() {
+                Some(a) => {
+                    let v = f64::from_le_bytes(*a);
+                    if v.is_finite() {
+                        AttrValue::Num(v)
+                    } else {
+                        AttrValue::Null
+                    }
+                }
+                None => AttrValue::Null,
+            };
+        }
+        _ => {}
+    }
+
     let b = trim_raw(raw);
     if b.is_empty() {
         return AttrValue::Null;
@@ -210,17 +242,13 @@ fn parse_value(ty: u8, raw: &[u8], enc: Encoding) -> AttrValue {
         },
         b'D' => {
             let s = String::from_utf8_lossy(b);
-            if s.len() == 8 {
+            // 按字节切 &s[0..4] 之前必须确认是纯 ASCII 且正好 8 位：
+            // 乱码时 lossy 出来的是 3 字节替换字符，下标会落在字符中间，
+            // 切片直接 panic，整个图层读不进来。
+            if s.len() == 8 && s.is_ascii() {
                 AttrValue::Str(format!("{}-{}-{}", &s[0..4], &s[4..6], &s[6..8]))
             } else {
                 AttrValue::Str(s.into_owned())
-            }
-        }
-        b'I' => {
-            if b.len() >= 4 {
-                AttrValue::Int(i64::from(i32::from_le_bytes([b[0], b[1], b[2], b[3]])))
-            } else {
-                AttrValue::Null
             }
         }
         // 其余按文本解（C / M / 未知）
@@ -275,6 +303,37 @@ mod tests {
         assert_eq!(field_type_of(b'D'), FieldType::Date);
         assert_eq!(field_type_of(b'L'), FieldType::Bool);
         assert_eq!(field_type_of(b'C'), FieldType::Text);
+    }
+
+    /// 二进制整数字段（类型 I）不能走"去尾部空白"：小端 i32 的高位字节
+    /// 本来就是 0x00，被 trim 掉只剩 1 字节，`b.len() >= 4` 判定失败，
+    /// 整列整数全变空值 —— 界面上看是"这个字段没数据"。
+    #[test]
+    fn binary_int_is_not_trimmed_as_text() {
+        let enc = Encoding::Utf8;
+        assert_eq!(
+            parse_value(b'I', &[0x2A, 0, 0, 0], enc),
+            AttrValue::Int(42),
+            "42 的高位 0x00 被当成尾部空白吃掉了"
+        );
+        assert_eq!(
+            parse_value(b'I', &[0x00, 0x01, 0, 0], enc),
+            AttrValue::Int(256),
+            "前导 0x00 也不能被吃"
+        );
+        assert_eq!(parse_value(b'I', &[0xFF; 4], enc), AttrValue::Int(-1));
+    }
+
+    /// 日期字段按字节切 `&s[0..4]`：内容不是 ASCII 时（乱码或截断）
+    /// 字节下标可能落在多字节字符中间，切片直接 panic，整个图层读不进来。
+    #[test]
+    fn bad_date_bytes_never_panic() {
+        let enc = Encoding::Utf8;
+        // 两个非法字节各自 lossy 成 3 字节的 U+FFFD，加上 "01" 正好 8 字节，
+        // 而字节下标 4 落在第二个替换字符（字节 3..6）中间 —— 切片必 panic
+        let raw = [0x81u8, 0x81, b'0', b'1'];
+        let v = parse_value(b'D', &raw, enc);
+        assert!(matches!(v, AttrValue::Str(_)), "坏日期应原样当文本返回");
     }
 
     #[test]

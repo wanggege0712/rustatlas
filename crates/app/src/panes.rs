@@ -1395,7 +1395,8 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
         let p = ui.painter();
         p.rect_filled(head, 0, to_color32(atlas_core::Rgba::rgb(0xEC, 0xEA, 0xE5)));
     }
-    let mut new_sort: Option<(atlas_core::LayerId, usize, bool)> = None;
+    // 外层 Some = 本帧点过表头；内层 None = 取消排序（点「序号」列）
+    let mut sort_after: Option<Option<(atlas_core::LayerId, usize, bool)>> = None;
     for (col, name) in std::iter::once("序号")
         .chain(ds.fields.iter().map(|f| f.name.as_str()))
         .enumerate()
@@ -1424,14 +1425,11 @@ pub fn attribute_table(ui: &mut Ui, state: &mut AppState) {
             head_ink,
         );
         if resp.clicked() {
-            new_sort = Some(match sort {
-                Some((c, desc)) if c == col => (id, col, !desc),
-                _ => (id, col, false),
-            });
+            sort_after = Some(next_sort(sort, col).map(|(c, desc)| (id, c, desc)));
         }
     }
-    if let Some(ns) = new_sort {
-        state.table_sort = Some(ns);
+    if let Some(ns) = sort_after {
+        state.table_sort = ns;
     }
 
     let selected = state.selection_of(id);
@@ -1518,6 +1516,21 @@ fn column_widths(ui: &egui::Ui, ds: &atlas_core::vector::VectorLayer) -> Vec<f32
         out.push(w.clamp(MIN, MAX));
     }
     out
+}
+
+/// 点表头之后的新排序。
+///
+/// 序号列（col == 0）不参与排序：table_order 会直接忽略它，存下去只会让
+/// 表头亮着箭头而表格毫无变化，再点一下还切换一次升降序 —— 看着像坏了。
+/// 点它就等于取消排序。
+fn next_sort(cur: Option<(usize, bool)>, col: usize) -> Option<(usize, bool)> {
+    if col == 0 {
+        return None;
+    }
+    match cur {
+        Some((c, desc)) if c == col => Some((col, !desc)),
+        _ => Some((col, false)),
+    }
 }
 
 /// 属性表的显示顺序。
@@ -2645,7 +2658,7 @@ fn c32(c: atlas_core::Rgba) -> Color32 {
 
 #[cfg(test)]
 mod table_tests {
-    use super::{csv_cell, table_order};
+    use super::{csv_cell, next_sort, table_order};
     use atlas_core::BBox;
     use atlas_core::vector::{AttrValue, Feature, FieldDef, FieldType, Geom, VectorLayer};
 
@@ -2673,6 +2686,25 @@ mod table_tests {
             crs_wkt: None,
             source: std::path::PathBuf::new(),
         }
+    }
+
+    /// 序号列不参与排序：点它必须取消排序。
+    ///
+    /// 早先存的是 Some((id, 0, …))，table_order 直接忽略列 0，于是表头亮着
+    /// 箭头、表格一动不动，再点一下还白切一次升降序。
+    #[test]
+    fn clicking_serial_column_clears_sort() {
+        assert_eq!(next_sort(Some((3, true)), 0), None);
+        assert_eq!(next_sort(None, 0), None);
+    }
+
+    #[test]
+    fn clicking_same_header_toggles_direction() {
+        assert_eq!(next_sort(None, 2), Some((2, false)));
+        assert_eq!(next_sort(Some((2, false)), 2), Some((2, true)));
+        assert_eq!(next_sort(Some((2, true)), 2), Some((2, false)));
+        // 换一列：从升序重新开始
+        assert_eq!(next_sort(Some((2, true)), 5), Some((5, false)));
     }
 
     #[test]
